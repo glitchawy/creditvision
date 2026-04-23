@@ -1,5 +1,5 @@
-import { useState, useEffect } from "react";
-import { Clock, MapPin, Phone, PhoneOff } from "lucide-react";
+import { useState, useEffect, useCallback } from "react";
+import { Clock, MapPin, Phone, PhoneOff, ArrowLeftRight, RefreshCw } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 
@@ -107,6 +107,64 @@ const STATES: StateEntry[] = [
 
 // Remove the duplicate placeholder
 const MAP_STATES = STATES.filter(s => s.abbr !== "NC2");
+
+type ConvTzKey = "EGY" | "ET" | "CT" | "MT" | "PT" | "AKT" | "HT";
+
+const CONVERTER_ZONES: { key: ConvTzKey; name: string; iana: string; flag: string }[] = [
+  { key: "EGY", name: "Egypt Time",    iana: "Africa/Cairo",        flag: "EG" },
+  { key: "ET",  name: "Eastern Time",  iana: "America/New_York",    flag: "US" },
+  { key: "CT",  name: "Central Time",  iana: "America/Chicago",     flag: "US" },
+  { key: "MT",  name: "Mountain Time", iana: "America/Denver",      flag: "US" },
+  { key: "PT",  name: "Pacific Time",  iana: "America/Los_Angeles", flag: "US" },
+  { key: "AKT", name: "Alaska Time",   iana: "America/Anchorage",   flag: "US" },
+  { key: "HT",  name: "Hawaii Time",   iana: "Pacific/Honolulu",    flag: "US" },
+];
+
+const CONV_COLORS: Record<ConvTzKey, string> = {
+  EGY: "border-yellow-500/40 bg-yellow-500/10",
+  ET:  "border-rose-500/40 bg-rose-500/10",
+  CT:  "border-amber-500/40 bg-amber-500/10",
+  MT:  "border-emerald-500/40 bg-emerald-500/10",
+  PT:  "border-orange-500/40 bg-orange-500/10",
+  AKT: "border-sky-500/40 bg-sky-500/10",
+  HT:  "border-purple-500/40 bg-purple-500/10",
+};
+
+function buildDateInZone(hour: number, minute: number, iana: string): Date {
+  const now = new Date();
+  const dateParts = new Intl.DateTimeFormat("en-US", {
+    timeZone: iana,
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+  }).formatToParts(now);
+  const year  = parseInt(dateParts.find(p => p.type === "year")!.value);
+  const month = parseInt(dateParts.find(p => p.type === "month")!.value) - 1;
+  const day   = parseInt(dateParts.find(p => p.type === "day")!.value);
+
+  const candidate = new Date(Date.UTC(year, month, day, hour, minute, 0));
+
+  const offsetStr = new Intl.DateTimeFormat("en-US", {
+    timeZone: iana,
+    timeZoneName: "shortOffset",
+  }).format(candidate);
+  const offsetMatch = offsetStr.match(/GMT([+-]\d+(?::\d+)?)/);
+  let offsetMinutes = 0;
+  if (offsetMatch) {
+    const [hStr, mStr] = offsetMatch[1].split(":");
+    const h = parseInt(hStr);
+    const m = mStr ? parseInt(mStr) : 0;
+    offsetMinutes = h * 60 + (h >= 0 ? m : -m);
+  }
+
+  return new Date(Date.UTC(year, month, day, hour, minute, 0) - offsetMinutes * 60000);
+}
+
+function getOffsetLabel(date: Date, iana: string): string {
+  const s = new Intl.DateTimeFormat("en-US", { timeZone: iana, timeZoneName: "shortOffset" }).format(date);
+  const m = s.match(/(GMT|UTC)([+-]\d+(:\d+)?)/);
+  return m ? `UTC${m[2]}` : "UTC";
+}
 
 // Full 50-state + DC table data (sorted alphabetically)
 const ALL_STATES: { name: string; tz: TzKey }[] = [
@@ -238,11 +296,31 @@ export default function Home() {
   const [use24Hour, setUse24Hour] = useState(false);
   const [localIana, setLocalIana] = useState("");
 
+  // Converter state
+  const [convSource, setConvSource] = useState<ConvTzKey>("EGY");
+  const [convHour, setConvHour] = useState(12);
+  const [convMinute, setConvMinute] = useState(0);
+
+  const syncConverterToNow = useCallback((sourceKey: ConvTzKey) => {
+    const sourceIana = CONVERTER_ZONES.find(z => z.key === sourceKey)!.iana;
+    const p = new Intl.DateTimeFormat("en-US", {
+      timeZone: sourceIana,
+      hour: "numeric",
+      minute: "numeric",
+      hour12: false,
+    }).formatToParts(new Date());
+    const h = parseInt(p.find(x => x.type === "hour")!.value) % 24;
+    const m = parseInt(p.find(x => x.type === "minute")!.value);
+    setConvHour(h);
+    setConvMinute(m);
+  }, []);
+
   useEffect(() => {
     setLocalIana(Intl.DateTimeFormat().resolvedOptions().timeZone);
+    syncConverterToNow("EGY");
     const timer = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(timer);
-  }, []);
+  }, [syncConverterToNow]);
 
   // Build grid dimensions
   const maxCol = Math.max(...MAP_STATES.map((s) => s.col));
@@ -334,6 +412,156 @@ export default function Home() {
           );
         })}
       </main>
+
+      {/* Time Converter */}
+      <section className="max-w-7xl mx-auto w-full mb-12" data-testid="converter-section">
+        <div className="flex items-center gap-3 mb-5">
+          <ArrowLeftRight className="w-5 h-5 text-primary" />
+          <h2 className="text-xl font-bold tracking-tight">Egypt ↔ US Time Converter</h2>
+          <span className="text-xs text-muted-foreground">Enter any time in any zone to see all conversions</span>
+        </div>
+
+        <div className="bg-card rounded-2xl border border-border p-6 mb-6">
+          <div className="flex flex-col md:flex-row gap-5 items-start md:items-end">
+            {/* Source selector */}
+            <div className="flex flex-col gap-2 min-w-[200px]">
+              <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Convert From</label>
+              <select
+                data-testid="converter-source-select"
+                value={convSource}
+                onChange={(e) => {
+                  const k = e.target.value as ConvTzKey;
+                  setConvSource(k);
+                  syncConverterToNow(k);
+                }}
+                className="bg-background border border-border rounded-lg px-3 py-2.5 text-sm font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-primary/50 cursor-pointer"
+              >
+                {CONVERTER_ZONES.map(z => (
+                  <option key={z.key} value={z.key}>{z.name}</option>
+                ))}
+              </select>
+            </div>
+
+            {/* Hour input */}
+            <div className="flex flex-col gap-2">
+              <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Hour (0–23)</label>
+              <select
+                data-testid="converter-hour-select"
+                value={convHour}
+                onChange={(e) => setConvHour(parseInt(e.target.value))}
+                className="bg-background border border-border rounded-lg px-3 py-2.5 text-sm font-mono font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-primary/50 cursor-pointer w-24"
+              >
+                {Array.from({ length: 24 }, (_, i) => (
+                  <option key={i} value={i}>{String(i).padStart(2, "0")}</option>
+                ))}
+              </select>
+            </div>
+
+            {/* Minute input */}
+            <div className="flex flex-col gap-2">
+              <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Minute</label>
+              <select
+                data-testid="converter-minute-select"
+                value={convMinute}
+                onChange={(e) => setConvMinute(parseInt(e.target.value))}
+                className="bg-background border border-border rounded-lg px-3 py-2.5 text-sm font-mono font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-primary/50 cursor-pointer w-24"
+              >
+                {Array.from({ length: 60 }, (_, i) => (
+                  <option key={i} value={i}>{String(i).padStart(2, "0")}</option>
+                ))}
+              </select>
+            </div>
+
+            {/* Use current time button */}
+            <button
+              data-testid="converter-use-now"
+              onClick={() => syncConverterToNow(convSource)}
+              className="flex items-center gap-2 bg-primary/10 hover:bg-primary/20 border border-primary/30 text-primary text-sm font-semibold px-4 py-2.5 rounded-lg transition-colors"
+            >
+              <RefreshCw className="w-4 h-4" />
+              Use Current Time
+            </button>
+          </div>
+
+          {/* Input display */}
+          <div className="mt-5 p-4 rounded-xl border border-primary/20 bg-primary/5">
+            <div className="flex items-center gap-3 flex-wrap">
+              <span className="text-sm text-muted-foreground">Converting</span>
+              <span className="font-mono text-2xl font-bold text-primary">
+                {String(convHour).padStart(2, "0")}:{String(convMinute).padStart(2, "0")}
+              </span>
+              <span className="text-sm font-semibold text-foreground">
+                {CONVERTER_ZONES.find(z => z.key === convSource)!.name}
+              </span>
+              <span className="text-sm text-muted-foreground">
+                ({getOffsetLabel(buildDateInZone(convHour, convMinute, CONVERTER_ZONES.find(z => z.key === convSource)!.iana), CONVERTER_ZONES.find(z => z.key === convSource)!.iana)})
+              </span>
+              <ArrowLeftRight className="w-4 h-4 text-muted-foreground" />
+              <span className="text-sm text-muted-foreground">all other zones</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Conversion result cards */}
+        {(() => {
+          const sourceZone = CONVERTER_ZONES.find(z => z.key === convSource)!;
+          const convertedDate = buildDateInZone(convHour, convMinute, sourceZone.iana);
+          const targets = CONVERTER_ZONES.filter(z => z.key !== convSource);
+
+          return (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {targets.map((tz) => {
+                const timeStr = new Intl.DateTimeFormat("en-US", {
+                  timeZone: tz.iana,
+                  hour: "numeric",
+                  minute: "2-digit",
+                  hour12: !use24Hour,
+                }).format(convertedDate);
+
+                const dateStr = new Intl.DateTimeFormat("en-US", {
+                  timeZone: tz.iana,
+                  weekday: "short",
+                  month: "short",
+                  day: "numeric",
+                }).format(convertedDate);
+
+                const offset = getOffsetLabel(convertedDate, tz.iana);
+                const hourInTz = parseInt(
+                  new Intl.DateTimeFormat("en-US", {
+                    timeZone: tz.iana, hour: "numeric", hour12: false,
+                  }).format(convertedDate)
+                ) % 24;
+                const safe = hourInTz >= 8 && hourInTz < 20;
+                const colorClass = CONV_COLORS[tz.key];
+
+                return (
+                  <div
+                    key={tz.key}
+                    data-testid={`converter-result-${tz.key.toLowerCase()}`}
+                    className={`rounded-xl border p-4 transition-all ${colorClass}`}
+                  >
+                    <div className="flex justify-between items-start mb-3">
+                      <div>
+                        <div className="text-xs font-bold uppercase tracking-widest text-muted-foreground mb-0.5">{tz.key === "EGY" ? "Egypt" : tz.key}</div>
+                        <div className="text-sm font-semibold text-foreground">{tz.name}</div>
+                        <div className="text-xs text-muted-foreground">{offset}</div>
+                      </div>
+                      <span className={`inline-flex items-center gap-1 text-xs font-bold px-2 py-1 rounded-full ${safe ? "bg-green-500/15 text-green-400 border border-green-500/30" : "bg-red-500/15 text-red-400 border border-red-500/30"}`}>
+                        {safe ? <Phone className="w-3 h-3" /> : <PhoneOff className="w-3 h-3" />}
+                        {safe ? "Safe" : "No Call"}
+                      </span>
+                    </div>
+                    <div className="font-mono text-3xl font-bold text-foreground tracking-tight" data-testid={`conv-time-${tz.key.toLowerCase()}`}>
+                      {timeStr}
+                    </div>
+                    <div className="text-xs text-muted-foreground mt-1">{dateStr}</div>
+                  </div>
+                );
+              })}
+            </div>
+          );
+        })()}
+      </section>
 
       {/* US Map Grid */}
       <section className="max-w-7xl mx-auto w-full mb-10" data-testid="us-map-section">
