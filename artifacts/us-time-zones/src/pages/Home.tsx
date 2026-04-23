@@ -1,23 +1,237 @@
-import { useState, useEffect, useMemo } from "react";
-import { Clock, MapPin, CheckCircle2 } from "lucide-react";
+import { useState, useEffect } from "react";
+import { Clock, MapPin, Phone, PhoneOff } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
+
+type TzKey = "ET" | "CT" | "MT" | "PT" | "AKT" | "HT" | "AZT";
 
 type TimeZoneData = {
   id: string;
   name: string;
   iana: string;
-  abbrev: string;
+  abbrev: TzKey;
 };
 
 const TIME_ZONES: TimeZoneData[] = [
-  { id: "et", name: "Eastern Time", iana: "America/New_York", abbrev: "ET" },
-  { id: "ct", name: "Central Time", iana: "America/Chicago", abbrev: "CT" },
-  { id: "mt", name: "Mountain Time", iana: "America/Denver", abbrev: "MT" },
-  { id: "pt", name: "Pacific Time", iana: "America/Los_Angeles", abbrev: "PT" },
-  { id: "akt", name: "Alaska Time", iana: "America/Anchorage", abbrev: "AKT" },
-  { id: "ht", name: "Hawaii Time", iana: "Pacific/Honolulu", abbrev: "HT" },
+  { id: "et",  name: "Eastern Time",  iana: "America/New_York",    abbrev: "ET"  },
+  { id: "ct",  name: "Central Time",  iana: "America/Chicago",     abbrev: "CT"  },
+  { id: "mt",  name: "Mountain Time", iana: "America/Denver",      abbrev: "MT"  },
+  { id: "pt",  name: "Pacific Time",  iana: "America/Los_Angeles", abbrev: "PT"  },
+  { id: "akt", name: "Alaska Time",   iana: "America/Anchorage",   abbrev: "AKT" },
+  { id: "ht",  name: "Hawaii Time",   iana: "Pacific/Honolulu",    abbrev: "HT"  },
 ];
+
+const TZ_IANA: Record<TzKey, string> = {
+  ET:  "America/New_York",
+  CT:  "America/Chicago",
+  MT:  "America/Denver",
+  PT:  "America/Los_Angeles",
+  AKT: "America/Anchorage",
+  HT:  "Pacific/Honolulu",
+  AZT: "America/Phoenix",
+};
+
+const TZ_COLORS: Record<TzKey, { bg: string; border: string; text: string; label: string }> = {
+  ET:  { bg: "bg-rose-700/80",    border: "border-rose-500",    text: "text-rose-100",    label: "Eastern"  },
+  CT:  { bg: "bg-amber-600/80",   border: "border-amber-400",   text: "text-amber-100",   label: "Central"  },
+  MT:  { bg: "bg-emerald-700/80", border: "border-emerald-400", text: "text-emerald-100", label: "Mountain" },
+  PT:  { bg: "bg-orange-600/80",  border: "border-orange-400",  text: "text-orange-100",  label: "Pacific"  },
+  AKT: { bg: "bg-sky-700/80",     border: "border-sky-400",     text: "text-sky-100",     label: "Alaska"   },
+  HT:  { bg: "bg-purple-700/80",  border: "border-purple-400",  text: "text-purple-100",  label: "Hawaii"   },
+  AZT: { bg: "bg-teal-700/80",    border: "border-teal-400",    text: "text-teal-100",    label: "AZ (no DST)" },
+};
+
+type StateEntry = {
+  abbr: string;
+  name: string;
+  tz: TzKey;
+  col: number;
+  row: number;
+};
+
+// Geographic tile-grid positions (col, row) — approximates US cartogram layout
+const STATES: StateEntry[] = [
+  { abbr: "ME", name: "Maine",          tz: "ET",  col: 10, row: 0 },
+  { abbr: "VT", name: "Vermont",        tz: "ET",  col: 9,  row: 1 },
+  { abbr: "NH", name: "New Hampshire",  tz: "ET",  col: 10, row: 1 },
+  { abbr: "WA", name: "Washington",     tz: "PT",  col: 1,  row: 2 },
+  { abbr: "MT", name: "Montana",        tz: "MT",  col: 2,  row: 2 },
+  { abbr: "ND", name: "North Dakota",   tz: "CT",  col: 3,  row: 2 },
+  { abbr: "MN", name: "Minnesota",      tz: "CT",  col: 4,  row: 2 },
+  { abbr: "NY", name: "New York",       tz: "ET",  col: 8,  row: 2 },
+  { abbr: "MA", name: "Massachusetts",  tz: "ET",  col: 9,  row: 2 },
+  { abbr: "RI", name: "Rhode Island",   tz: "ET",  col: 10, row: 2 },
+  { abbr: "OR", name: "Oregon",         tz: "PT",  col: 1,  row: 3 },
+  { abbr: "ID", name: "Idaho",          tz: "MT",  col: 2,  row: 3 },
+  { abbr: "SD", name: "South Dakota",   tz: "CT",  col: 3,  row: 3 },
+  { abbr: "WI", name: "Wisconsin",      tz: "CT",  col: 4,  row: 3 },
+  { abbr: "MI", name: "Michigan",       tz: "ET",  col: 5,  row: 3 },
+  { abbr: "PA", name: "Pennsylvania",   tz: "ET",  col: 7,  row: 3 },
+  { abbr: "NJ", name: "New Jersey",     tz: "ET",  col: 8,  row: 3 },
+  { abbr: "CT", name: "Connecticut",    tz: "ET",  col: 9,  row: 3 },
+  { abbr: "CA", name: "California",     tz: "PT",  col: 1,  row: 4 },
+  { abbr: "NV", name: "Nevada",         tz: "PT",  col: 2,  row: 4 },
+  { abbr: "WY", name: "Wyoming",        tz: "MT",  col: 3,  row: 4 },
+  { abbr: "IA", name: "Iowa",           tz: "CT",  col: 4,  row: 4 },
+  { abbr: "IL", name: "Illinois",       tz: "CT",  col: 5,  row: 4 },
+  { abbr: "IN", name: "Indiana",        tz: "ET",  col: 6,  row: 4 },
+  { abbr: "OH", name: "Ohio",           tz: "ET",  col: 7,  row: 4 },
+  { abbr: "WV", name: "West Virginia",  tz: "ET",  col: 8,  row: 4 },
+  { abbr: "DE", name: "Delaware",       tz: "ET",  col: 9,  row: 4 },
+  { abbr: "MD", name: "Maryland",       tz: "ET",  col: 10, row: 4 },
+  { abbr: "AZ", name: "Arizona",        tz: "AZT", col: 2,  row: 5 },
+  { abbr: "CO", name: "Colorado",       tz: "MT",  col: 3,  row: 5 },
+  { abbr: "NE", name: "Nebraska",       tz: "CT",  col: 4,  row: 5 },
+  { abbr: "MO", name: "Missouri",       tz: "CT",  col: 5,  row: 5 },
+  { abbr: "KY", name: "Kentucky",       tz: "ET",  col: 6,  row: 5 },
+  { abbr: "VA", name: "Virginia",       tz: "ET",  col: 7,  row: 5 },
+  { abbr: "NC", name: "North Carolina", tz: "ET",  col: 8,  row: 5 },
+  { abbr: "DC", name: "Washington DC",  tz: "ET",  col: 9,  row: 5 },
+  { abbr: "HI", name: "Hawaii",         tz: "HT",  col: 1,  row: 6 },
+  { abbr: "NM", name: "New Mexico",     tz: "MT",  col: 2,  row: 6 },
+  { abbr: "UT", name: "Utah",           tz: "MT",  col: 3,  row: 6 },
+  { abbr: "KS", name: "Kansas",         tz: "CT",  col: 4,  row: 6 },
+  { abbr: "TN", name: "Tennessee",      tz: "CT",  col: 5,  row: 6 },
+  { abbr: "NC2", name: "", tz: "ET", col: 8, row: 5 }, // skip duplicate
+  { abbr: "SC", name: "South Carolina", tz: "ET",  col: 8,  row: 6 },
+  { abbr: "GA", name: "Georgia",        tz: "ET",  col: 9,  row: 6 },
+  { abbr: "AK", name: "Alaska",         tz: "AKT", col: 0,  row: 7 },
+  { abbr: "TX", name: "Texas",          tz: "CT",  col: 3,  row: 7 },
+  { abbr: "OK", name: "Oklahoma",       tz: "CT",  col: 4,  row: 7 },
+  { abbr: "AR", name: "Arkansas",       tz: "CT",  col: 5,  row: 7 },
+  { abbr: "MS", name: "Mississippi",    tz: "CT",  col: 6,  row: 7 },
+  { abbr: "AL", name: "Alabama",        tz: "CT",  col: 7,  row: 7 },
+  { abbr: "LA", name: "Louisiana",      tz: "CT",  col: 5,  row: 8 },
+  { abbr: "FL", name: "Florida",        tz: "ET",  col: 8,  row: 8 },
+];
+
+// Remove the duplicate placeholder
+const MAP_STATES = STATES.filter(s => s.abbr !== "NC2");
+
+// Full 50-state + DC table data (sorted alphabetically)
+const ALL_STATES: { name: string; tz: TzKey }[] = [
+  { name: "Alabama",          tz: "CT"  },
+  { name: "Alaska",           tz: "AKT" },
+  { name: "Arizona",          tz: "AZT" },
+  { name: "Arkansas",         tz: "CT"  },
+  { name: "California",       tz: "PT"  },
+  { name: "Colorado",         tz: "MT"  },
+  { name: "Connecticut",      tz: "ET"  },
+  { name: "Delaware",         tz: "ET"  },
+  { name: "Florida",          tz: "ET"  },
+  { name: "Georgia",          tz: "ET"  },
+  { name: "Hawaii",           tz: "HT"  },
+  { name: "Idaho",            tz: "MT"  },
+  { name: "Illinois",         tz: "CT"  },
+  { name: "Indiana",          tz: "ET"  },
+  { name: "Iowa",             tz: "CT"  },
+  { name: "Kansas",           tz: "CT"  },
+  { name: "Kentucky",         tz: "ET"  },
+  { name: "Louisiana",        tz: "CT"  },
+  { name: "Maine",            tz: "ET"  },
+  { name: "Maryland",         tz: "ET"  },
+  { name: "Massachusetts",    tz: "ET"  },
+  { name: "Michigan",         tz: "ET"  },
+  { name: "Minnesota",        tz: "CT"  },
+  { name: "Mississippi",      tz: "CT"  },
+  { name: "Missouri",         tz: "CT"  },
+  { name: "Montana",          tz: "MT"  },
+  { name: "Nebraska",         tz: "CT"  },
+  { name: "Nevada",           tz: "PT"  },
+  { name: "New Hampshire",    tz: "ET"  },
+  { name: "New Jersey",       tz: "ET"  },
+  { name: "New Mexico",       tz: "MT"  },
+  { name: "New York",         tz: "ET"  },
+  { name: "North Carolina",   tz: "ET"  },
+  { name: "North Dakota",     tz: "CT"  },
+  { name: "Ohio",             tz: "ET"  },
+  { name: "Oklahoma",         tz: "CT"  },
+  { name: "Oregon",           tz: "PT"  },
+  { name: "Pennsylvania",     tz: "ET"  },
+  { name: "Rhode Island",     tz: "ET"  },
+  { name: "South Carolina",   tz: "ET"  },
+  { name: "South Dakota",     tz: "CT"  },
+  { name: "Tennessee",        tz: "CT"  },
+  { name: "Texas",            tz: "CT"  },
+  { name: "Utah",             tz: "MT"  },
+  { name: "Vermont",          tz: "ET"  },
+  { name: "Virginia",         tz: "ET"  },
+  { name: "Washington",       tz: "PT"  },
+  { name: "Washington DC",    tz: "ET"  },
+  { name: "West Virginia",    tz: "ET"  },
+  { name: "Wisconsin",        tz: "CT"  },
+  { name: "Wyoming",          tz: "MT"  },
+];
+
+function getHourIn(date: Date, iana: string): number {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: iana,
+    hour: "numeric",
+    hour12: false,
+  }).formatToParts(date);
+  const h = parts.find((p) => p.type === "hour")?.value;
+  return h ? parseInt(h, 10) % 24 : 0;
+}
+
+function isSafeToCall(date: Date, iana: string): boolean {
+  const hour = getHourIn(date, iana);
+  return hour >= 8 && hour < 20;
+}
+
+function formatTimeIn(date: Date, iana: string, use24h: boolean): string {
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: iana,
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: !use24h,
+  }).format(date);
+}
+
+function formatFullTimeIn(date: Date, iana: string, use24h: boolean): {
+  hour: string; minute: string; second: string; dayPeriod: string;
+  dateStr: string; offsetStr: string; isDst: boolean;
+} {
+  const timeFormatter = new Intl.DateTimeFormat("en-US", {
+    timeZone: iana,
+    hour: "numeric",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: !use24h,
+  });
+  const parts = timeFormatter.formatToParts(date);
+  const hour = parts.find((p) => p.type === "hour")?.value || "";
+  const minute = parts.find((p) => p.type === "minute")?.value || "";
+  const second = parts.find((p) => p.type === "second")?.value || "";
+  const dayPeriod = parts.find((p) => p.type === "dayPeriod")?.value || "";
+
+  const dateStr = new Intl.DateTimeFormat("en-US", {
+    timeZone: iana,
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+  }).format(date);
+
+  const timeString = new Intl.DateTimeFormat("en-US", {
+    timeZone: iana,
+    timeZoneName: "shortOffset",
+  }).format(date);
+  const offsetMatch = timeString.match(/(GMT|UTC)([+-]\d+(:\d+)?)/);
+  const offsetStr = offsetMatch ? `UTC${offsetMatch[2]}` : "UTC";
+
+  const jan = new Date(date.getFullYear(), 0, 1);
+  const jul = new Date(date.getFullYear(), 6, 1);
+  const getOffsetNum = (d: Date) => {
+    const s = new Intl.DateTimeFormat("en-US", { timeZone: iana, timeZoneName: "shortOffset" }).format(d);
+    const m = s.match(/[+-]\d+/);
+    return m ? parseInt(m[0]) : 0;
+  };
+  const janOff = getOffsetNum(jan);
+  const julOff = getOffsetNum(jul);
+  const curOff = getOffsetNum(date);
+  const isDst = janOff !== julOff && curOff > Math.min(janOff, julOff);
+
+  return { hour, minute, second, dayPeriod, dateStr, offsetStr, isDst };
+}
 
 export default function Home() {
   const [now, setNow] = useState(new Date());
@@ -30,70 +244,20 @@ export default function Home() {
     return () => clearInterval(timer);
   }, []);
 
-  const formatTimeInfo = (date: Date, iana: string, use24h: boolean) => {
-    const timeFormatter = new Intl.DateTimeFormat("en-US", {
-      timeZone: iana,
-      hour: "numeric",
-      minute: "2-digit",
-      second: "2-digit",
-      hour12: !use24h,
-    });
+  // Build grid dimensions
+  const maxCol = Math.max(...MAP_STATES.map((s) => s.col));
+  const maxRow = Math.max(...MAP_STATES.map((s) => s.row));
 
-    const parts = timeFormatter.formatToParts(date);
-    const hour = parts.find((p) => p.type === "hour")?.value || "";
-    const minute = parts.find((p) => p.type === "minute")?.value || "";
-    const second = parts.find((p) => p.type === "second")?.value || "";
-    const dayPeriod = parts.find((p) => p.type === "dayPeriod")?.value || "";
-
-    const dateFormatter = new Intl.DateTimeFormat("en-US", {
-      timeZone: iana,
-      weekday: "short",
-      month: "short",
-      day: "numeric",
-    });
-    const dateStr = dateFormatter.format(date);
-
-    // Calculate UTC offset
-    const timeString = new Intl.DateTimeFormat("en-US", {
-      timeZone: iana,
-      timeZoneName: "shortOffset",
-    }).format(date);
-    
-    // Attempt to extract GMT/UTC offset string from something like "1/1/2023, GMT-5"
-    let offsetStr = "";
-    const offsetMatch = timeString.match(/(GMT|UTC)([+-]\d+(:\d+)?)/);
-    if (offsetMatch) {
-      offsetStr = `UTC${offsetMatch[2]}`;
-    } else {
-      // Fallback
-      offsetStr = "UTC";
-    }
-
-    // Basic DST check by comparing with January offset
-    const jan = new Date(date.getFullYear(), 0, 1);
-    const jul = new Date(date.getFullYear(), 6, 1);
-    const getOffsetNum = (d: Date) => {
-        const str = new Intl.DateTimeFormat('en-US', { timeZone: iana, timeZoneName: 'shortOffset' }).format(d);
-        const match = str.match(/[+-]\d+/);
-        return match ? parseInt(match[0]) : 0;
-    };
-    const janOffset = getOffsetNum(jan);
-    const julOffset = getOffsetNum(jul);
-    const currentOffset = getOffsetNum(date);
-    
-    // In Northern Hemisphere, DST means offset is strictly greater than standard time offset
-    // This is a naive heuristic but works for US time zones
-    let isDst = false;
-    if (janOffset !== julOffset) {
-        isDst = currentOffset > Math.min(janOffset, julOffset);
-    }
-
-    return { hour, minute, second, dayPeriod, dateStr, offsetStr, isDst };
-  };
+  // Index map states by grid position
+  const gridIndex: Record<string, StateEntry> = {};
+  for (const s of MAP_STATES) {
+    gridIndex[`${s.col}-${s.row}`] = s;
+  }
 
   return (
-    <div className="min-h-screen bg-background text-foreground flex flex-col px-6 py-12 md:p-12 font-sans selection:bg-primary/30">
-      <header className="max-w-7xl mx-auto w-full mb-12 flex flex-col md:flex-row md:items-end justify-between gap-6">
+    <div className="min-h-screen bg-background text-foreground flex flex-col px-4 py-8 md:px-8 md:py-12 font-sans">
+      {/* Header */}
+      <header className="max-w-7xl mx-auto w-full mb-10 flex flex-col md:flex-row md:items-end justify-between gap-6">
         <div>
           <div className="flex items-center gap-3 mb-2 text-primary">
             <Clock className="w-8 h-8" />
@@ -103,74 +267,52 @@ export default function Home() {
             Live synchronization across all major regions in the United States.
           </p>
         </div>
-        
         <div className="flex items-center gap-3 bg-card px-4 py-3 rounded-xl border border-border shadow-sm">
-          <Label htmlFor="format-toggle" className="text-sm font-medium cursor-pointer" data-testid="toggle-format">
-            12H
-          </Label>
-          <Switch
-            id="format-toggle"
-            checked={use24Hour}
-            onCheckedChange={setUse24Hour}
-            className="data-[state=checked]:bg-primary"
-          />
-          <Label htmlFor="format-toggle" className="text-sm font-medium cursor-pointer">
-            24H
-          </Label>
+          <Label htmlFor="format-toggle" className="text-sm font-medium cursor-pointer" data-testid="toggle-format">12H</Label>
+          <Switch id="format-toggle" checked={use24Hour} onCheckedChange={setUse24Hour} className="data-[state=checked]:bg-primary" />
+          <Label htmlFor="format-toggle" className="text-sm font-medium cursor-pointer">24H</Label>
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto w-full grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
+      {/* Timezone Cards */}
+      <main className="max-w-7xl mx-auto w-full grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6 mb-12">
         {TIME_ZONES.map((tz) => {
-          const { hour, minute, second, dayPeriod, dateStr, offsetStr, isDst } = formatTimeInfo(
-            now,
-            tz.iana,
-            use24Hour
-          );
-          
+          const { hour, minute, second, dayPeriod, dateStr, offsetStr, isDst } = formatFullTimeIn(now, tz.iana, use24Hour);
           const isLocal = tz.iana === localIana;
-
+          const safe = isSafeToCall(now, tz.iana);
           return (
             <div
               key={tz.id}
               data-testid={`timezone-card-${tz.name}`}
               className={`relative overflow-hidden rounded-2xl p-6 transition-all duration-300 border ${
-                isLocal 
-                  ? "bg-primary/5 border-primary/50 shadow-[0_0_30px_-10px_rgba(var(--primary),0.3)]" 
+                isLocal
+                  ? "bg-primary/5 border-primary/50 shadow-[0_0_30px_-10px_rgba(59,130,246,0.4)]"
                   : "bg-card border-border hover:border-primary/30 shadow-lg shadow-black/20"
               }`}
             >
               {isLocal && (
-                <div 
-                  className="absolute top-0 right-0 bg-primary text-primary-foreground text-xs font-bold px-3 py-1 rounded-bl-xl tracking-wide flex items-center gap-1.5"
-                  data-testid="local-time-indicator"
-                >
+                <div className="absolute top-0 right-0 bg-primary text-primary-foreground text-xs font-bold px-3 py-1 rounded-bl-xl tracking-wide flex items-center gap-1.5" data-testid="local-time-indicator">
                   <MapPin className="w-3 h-3" />
                   YOUR LOCAL TIME
                 </div>
               )}
-
               <div className="flex justify-between items-start mb-6">
                 <div>
-                  <h2 className="text-2xl font-bold tracking-tight text-foreground">
-                    {tz.name}
-                  </h2>
+                  <h2 className="text-2xl font-bold tracking-tight text-foreground">{tz.name}</h2>
                   <div className="flex items-center gap-2 mt-1">
-                    <span className="text-sm font-semibold px-2 py-0.5 rounded-md bg-secondary text-secondary-foreground">
-                      {tz.abbrev}
-                    </span>
+                    <span className="text-sm font-semibold px-2 py-0.5 rounded-md bg-secondary text-secondary-foreground">{tz.abbrev}</span>
                     <span className="text-sm text-muted-foreground">{offsetStr}</span>
                   </div>
                 </div>
-                
-                {isDst && (
-                  <span className="text-xs font-bold text-amber-400 bg-amber-400/10 px-2 py-1 rounded">
-                    DST ACTIVE
+                <div className="flex flex-col items-end gap-1">
+                  {isDst && <span className="text-xs font-bold text-amber-400 bg-amber-400/10 px-2 py-1 rounded">DST ACTIVE</span>}
+                  <span className={`text-xs font-bold px-2 py-1 rounded flex items-center gap-1 ${safe ? "text-green-400 bg-green-400/10" : "text-red-400 bg-red-400/10"}`}>
+                    {safe ? <Phone className="w-3 h-3" /> : <PhoneOff className="w-3 h-3" />}
+                    {safe ? "SAFE TO CALL" : "DO NOT CALL"}
                   </span>
-                )}
+                </div>
               </div>
-
-              <div 
+              <div
                 className="mb-4 flex items-baseline font-mono text-5xl md:text-6xl lg:text-7xl font-bold tracking-tighter"
                 data-testid={`time-display-${tz.name}`}
               >
@@ -180,13 +322,10 @@ export default function Home() {
                 <div className="flex flex-col ml-3">
                   <span className="text-2xl md:text-3xl text-muted-foreground leading-none">{second}</span>
                   {!use24Hour && (
-                    <span className="text-base md:text-lg font-sans font-bold text-primary mt-1 tracking-wider uppercase">
-                      {dayPeriod}
-                    </span>
+                    <span className="text-base md:text-lg font-sans font-bold text-primary mt-1 tracking-wider uppercase">{dayPeriod}</span>
                   )}
                 </div>
               </div>
-
               <div className="flex items-center gap-2 text-muted-foreground font-medium pt-4 border-t border-border/50">
                 <div className="w-2 h-2 rounded-full bg-primary/60"></div>
                 {dateStr}
@@ -195,6 +334,132 @@ export default function Home() {
           );
         })}
       </main>
+
+      {/* US Map Grid */}
+      <section className="max-w-7xl mx-auto w-full mb-10" data-testid="us-map-section">
+        <div className="flex items-center gap-3 mb-4">
+          <MapPin className="w-5 h-5 text-primary" />
+          <h2 className="text-xl font-bold tracking-tight">US Time Zone Map</h2>
+        </div>
+
+        {/* Legend row with live times */}
+        <div className="flex flex-wrap gap-3 mb-5">
+          {(Object.keys(TZ_COLORS) as TzKey[]).map((tz) => {
+            const iana = TZ_IANA[tz];
+            const timeStr = formatTimeIn(now, iana, use24Hour);
+            const col = TZ_COLORS[tz];
+            const safe = isSafeToCall(now, iana);
+            return (
+              <div key={tz} className={`flex items-center gap-2 rounded-lg px-3 py-2 border ${col.bg} ${col.border}`}>
+                <span className={`text-xs font-bold ${col.text}`}>{col.label}</span>
+                <span className={`text-sm font-mono font-bold ${col.text}`}>{timeStr}</span>
+                {safe
+                  ? <Phone className={`w-3 h-3 ${col.text} opacity-80`} />
+                  : <PhoneOff className={`w-3 h-3 ${col.text} opacity-80`} />}
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Grid map */}
+        <div className="bg-card rounded-2xl border border-border p-4 overflow-x-auto">
+          <div
+            className="grid gap-1"
+            style={{
+              gridTemplateColumns: `repeat(${maxCol + 1}, minmax(44px, 1fr))`,
+              gridTemplateRows: `repeat(${maxRow + 1}, 44px)`,
+            }}
+          >
+            {Array.from({ length: maxRow + 1 }, (_, row) =>
+              Array.from({ length: maxCol + 1 }, (_, col) => {
+                const key = `${col}-${row}`;
+                const state = gridIndex[key];
+                if (!state) {
+                  return <div key={key} />;
+                }
+                const col_ = TZ_COLORS[state.tz];
+                const safe = isSafeToCall(now, TZ_IANA[state.tz]);
+                return (
+                  <div
+                    key={key}
+                    data-testid={`map-cell-${state.abbr}`}
+                    title={`${state.name} — ${formatTimeIn(now, TZ_IANA[state.tz], use24Hour)}`}
+                    className={`flex items-center justify-center rounded text-xs font-bold cursor-default border transition-all hover:scale-110 hover:z-10 relative ${col_.bg} ${col_.border} ${col_.text}`}
+                  >
+                    {state.abbr}
+                    <span className={`absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full border border-background ${safe ? "bg-green-400" : "bg-red-400"}`} />
+                  </div>
+                );
+              })
+            )}
+          </div>
+          <p className="text-xs text-muted-foreground mt-3 text-center">
+            Green dot = safe to call (8 AM – 8 PM) &nbsp;·&nbsp; Red dot = outside calling hours
+          </p>
+        </div>
+      </section>
+
+      {/* States Table */}
+      <section className="max-w-7xl mx-auto w-full mb-12" data-testid="states-table-section">
+        <div className="flex items-center gap-3 mb-4">
+          <Phone className="w-5 h-5 text-primary" />
+          <h2 className="text-xl font-bold tracking-tight">All States — Calling Status</h2>
+          <span className="text-xs text-muted-foreground ml-auto">Safe hours: 8:00 AM – 8:00 PM local time</span>
+        </div>
+
+        <div className="bg-card rounded-2xl border border-border overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm" data-testid="states-table">
+              <thead>
+                <tr className="border-b border-border bg-muted/30">
+                  <th className="text-left px-5 py-3 font-semibold text-muted-foreground tracking-wide uppercase text-xs">State</th>
+                  <th className="text-left px-5 py-3 font-semibold text-muted-foreground tracking-wide uppercase text-xs">Current Time</th>
+                  <th className="text-left px-5 py-3 font-semibold text-muted-foreground tracking-wide uppercase text-xs">Time Zone</th>
+                  <th className="text-left px-5 py-3 font-semibold text-muted-foreground tracking-wide uppercase text-xs">Safe to Call</th>
+                </tr>
+              </thead>
+              <tbody>
+                {ALL_STATES.map((s, i) => {
+                  const iana = TZ_IANA[s.tz];
+                  const timeStr = formatTimeIn(now, iana, use24Hour);
+                  const safe = isSafeToCall(now, iana);
+                  const col = TZ_COLORS[s.tz];
+                  return (
+                    <tr
+                      key={s.name}
+                      data-testid={`state-row-${s.name.replace(/\s+/g, "-").toLowerCase()}`}
+                      className={`border-b border-border/50 transition-colors hover:bg-muted/20 ${i % 2 === 0 ? "" : "bg-muted/10"}`}
+                    >
+                      <td className="px-5 py-3 font-medium text-foreground">{s.name}</td>
+                      <td className="px-5 py-3 font-mono font-semibold text-foreground" data-testid={`state-time-${s.name.replace(/\s+/g, "-").toLowerCase()}`}>
+                        {timeStr}
+                      </td>
+                      <td className="px-5 py-3">
+                        <span className={`inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1 rounded-full border ${col.bg} ${col.border} ${col.text}`}>
+                          {col.label}
+                        </span>
+                      </td>
+                      <td className="px-5 py-3">
+                        <span
+                          data-testid={`state-call-status-${s.name.replace(/\s+/g, "-").toLowerCase()}`}
+                          className={`inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1 rounded-full ${
+                            safe
+                              ? "bg-green-500/10 text-green-400 border border-green-500/30"
+                              : "bg-red-500/10 text-red-400 border border-red-500/30"
+                          }`}
+                        >
+                          {safe ? <Phone className="w-3 h-3" /> : <PhoneOff className="w-3 h-3" />}
+                          {safe ? "Safe to Call" : "Do Not Call"}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
     </div>
   );
 }
