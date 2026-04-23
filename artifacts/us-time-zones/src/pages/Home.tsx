@@ -234,7 +234,7 @@ function getHourIn(date: Date, iana: string): number {
 
 function isSafeToCall(date: Date, iana: string): boolean {
   const hour = getHourIn(date, iana);
-  return hour >= 8 && hour < 20;
+  return hour >= 8 && hour < 21;
 }
 
 function formatTimeIn(date: Date, iana: string, use24h: boolean): string {

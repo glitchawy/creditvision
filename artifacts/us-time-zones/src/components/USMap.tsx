@@ -141,7 +141,7 @@ function isSafe(date: Date, iana: string): boolean {
   const h = parseInt(
     new Intl.DateTimeFormat("en-US", { timeZone: iana, hour: "numeric", hour12: false }).format(date)
   ) % 24;
-  return h >= 8 && h < 20;
+  return h >= 8 && h < 21;
 }
 
 type TooltipState = { name: string; tz: TzKey; x: number; y: number } | null;
