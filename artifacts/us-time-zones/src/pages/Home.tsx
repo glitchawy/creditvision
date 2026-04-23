@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { Clock, MapPin, Phone, PhoneOff, ArrowLeftRight, RefreshCw } from "lucide-react";
+import USMap from "@/components/USMap";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 
@@ -563,68 +564,13 @@ export default function Home() {
         })()}
       </section>
 
-      {/* US Map Grid */}
+      {/* US Map */}
       <section className="max-w-7xl mx-auto w-full mb-10" data-testid="us-map-section">
         <div className="flex items-center gap-3 mb-4">
           <MapPin className="w-5 h-5 text-primary" />
           <h2 className="text-xl font-bold tracking-tight">US Time Zone Map</h2>
         </div>
-
-        {/* Legend row with live times */}
-        <div className="flex flex-wrap gap-3 mb-5">
-          {(Object.keys(TZ_COLORS) as TzKey[]).map((tz) => {
-            const iana = TZ_IANA[tz];
-            const timeStr = formatTimeIn(now, iana, use24Hour);
-            const col = TZ_COLORS[tz];
-            const safe = isSafeToCall(now, iana);
-            return (
-              <div key={tz} className={`flex items-center gap-2 rounded-lg px-3 py-2 border ${col.bg} ${col.border}`}>
-                <span className={`text-xs font-bold ${col.text}`}>{col.label}</span>
-                <span className={`text-sm font-mono font-bold ${col.text}`}>{timeStr}</span>
-                {safe
-                  ? <Phone className={`w-3 h-3 ${col.text} opacity-80`} />
-                  : <PhoneOff className={`w-3 h-3 ${col.text} opacity-80`} />}
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Grid map */}
-        <div className="bg-card rounded-2xl border border-border p-4 overflow-x-auto">
-          <div
-            className="grid gap-1"
-            style={{
-              gridTemplateColumns: `repeat(${maxCol + 1}, minmax(44px, 1fr))`,
-              gridTemplateRows: `repeat(${maxRow + 1}, 44px)`,
-            }}
-          >
-            {Array.from({ length: maxRow + 1 }, (_, row) =>
-              Array.from({ length: maxCol + 1 }, (_, col) => {
-                const key = `${col}-${row}`;
-                const state = gridIndex[key];
-                if (!state) {
-                  return <div key={key} />;
-                }
-                const col_ = TZ_COLORS[state.tz];
-                const safe = isSafeToCall(now, TZ_IANA[state.tz]);
-                return (
-                  <div
-                    key={key}
-                    data-testid={`map-cell-${state.abbr}`}
-                    title={`${state.name} — ${formatTimeIn(now, TZ_IANA[state.tz], use24Hour)}`}
-                    className={`flex items-center justify-center rounded text-xs font-bold cursor-default border transition-all hover:scale-110 hover:z-10 relative ${col_.bg} ${col_.border} ${col_.text}`}
-                  >
-                    {state.abbr}
-                    <span className={`absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full border border-background ${safe ? "bg-green-400" : "bg-red-400"}`} />
-                  </div>
-                );
-              })
-            )}
-          </div>
-          <p className="text-xs text-muted-foreground mt-3 text-center">
-            Green dot = safe to call (8 AM – 8 PM) &nbsp;·&nbsp; Red dot = outside calling hours
-          </p>
-        </div>
+        <USMap now={now} use24Hour={use24Hour} />
       </section>
 
       {/* States Table */}
