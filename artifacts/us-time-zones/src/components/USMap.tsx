@@ -146,9 +146,9 @@ function isSafe(date: Date, iana: string): boolean {
 
 type TooltipState = { name: string; tz: TzKey; x: number; y: number } | null;
 
-type USMapProps = { now: Date; use24Hour: boolean };
+type USMapProps = { now: Date; use24Hour: boolean; highlightState?: string };
 
-export default function USMap({ now, use24Hour }: USMapProps) {
+export default function USMap({ now, use24Hour, highlightState }: USMapProps) {
   const [tooltip, setTooltip] = useState<TooltipState>(null);
 
   return (
@@ -185,23 +185,28 @@ export default function USMap({ now, use24Hour }: USMapProps) {
                 const name: string = geo.properties.name;
                 const tz: TzKey = STATE_TZ[name] || "ET";
                 const fill = TZ_FILL[tz];
+                const dimmed = !!highlightState && name !== highlightState;
+                const stateFill = dimmed ? "#111c30" : fill.default;
+                const stateHover = dimmed ? "#111c30" : fill.hover;
                 return (
                   <Geography
                     key={geo.rsmKey}
                     geography={geo}
-                    fill={fill.default}
+                    fill={stateFill}
                     stroke="#0a1628"
                     strokeWidth={0.8}
                     style={{
-                      default: { fill: fill.default, outline: "none" },
-                      hover: { fill: fill.hover, outline: "none", cursor: "pointer" },
-                      pressed: { fill: fill.hover, outline: "none" },
+                      default: { fill: stateFill, outline: "none", opacity: dimmed ? 0.4 : 1 },
+                      hover: { fill: stateHover, outline: "none", cursor: dimmed ? "default" : "pointer", opacity: dimmed ? 0.4 : 1 },
+                      pressed: { fill: stateHover, outline: "none" },
                     }}
                     onMouseEnter={(e) => {
+                      if (dimmed) return;
                       const rect = (e.target as SVGElement).closest("svg")!.getBoundingClientRect();
                       setTooltip({ name, tz, x: e.clientX - rect.left, y: e.clientY - rect.top });
                     }}
                     onMouseMove={(e) => {
+                      if (dimmed) return;
                       const rect = (e.target as SVGElement).closest("svg")!.getBoundingClientRect();
                       setTooltip(prev => prev ? { ...prev, x: e.clientX - rect.left, y: e.clientY - rect.top } : prev);
                     }}
@@ -222,43 +227,47 @@ export default function USMap({ now, use24Hour }: USMapProps) {
             const isTiny = TINY_STATES.has(abbr);
             const timeStr = formatTimeCompact(now, iana);
             const dotColor = safe ? "#4ade80" : "#f87171";
+            const dimmed = !!highlightState && name !== highlightState;
 
             if (isTiny) {
-              // Small states: just abbreviation + dot
               return (
                 <Marker key={name} coordinates={coords}>
-                  <text
-                    textAnchor="middle"
-                    dy="-2"
-                    style={{ fontFamily: "sans-serif", fontSize: 7, fontWeight: "bold", fill: "#ffffff", pointerEvents: "none", userSelect: "none" }}
-                  >
-                    {abbr}
-                  </text>
-                  <circle cx={0} cy={5} r={3} fill={dotColor} style={{ pointerEvents: "none" }} />
+                  <g opacity={dimmed ? 0 : 1}>
+                    <text
+                      textAnchor="middle"
+                      dy="-2"
+                      style={{ fontFamily: "sans-serif", fontSize: 7, fontWeight: "bold", fill: "#ffffff", pointerEvents: "none", userSelect: "none" }}
+                    >
+                      {abbr}
+                    </text>
+                    <circle cx={0} cy={5} r={3} fill={dotColor} style={{ pointerEvents: "none" }} />
+                  </g>
                 </Marker>
               );
             }
 
             return (
               <Marker key={name} coordinates={coords}>
-                {/* Abbreviation */}
-                <text
-                  textAnchor="middle"
-                  dy="-10"
-                  style={{ fontFamily: "sans-serif", fontSize: 9, fontWeight: "bold", fill: "#ffffff", pointerEvents: "none", userSelect: "none" }}
-                >
-                  {abbr}
-                </text>
-                {/* Time */}
-                <text
-                  textAnchor="middle"
-                  dy="1"
-                  style={{ fontFamily: "monospace", fontSize: 7.5, fill: "rgba(255,255,255,0.88)", pointerEvents: "none", userSelect: "none" }}
-                >
-                  {timeStr}
-                </text>
-                {/* Safe-to-call dot */}
-                <circle cx={0} cy={9} r={3.5} fill={dotColor} style={{ pointerEvents: "none" }} />
+                <g opacity={dimmed ? 0 : 1}>
+                  {/* Abbreviation */}
+                  <text
+                    textAnchor="middle"
+                    dy="-10"
+                    style={{ fontFamily: "sans-serif", fontSize: 9, fontWeight: "bold", fill: "#ffffff", pointerEvents: "none", userSelect: "none" }}
+                  >
+                    {abbr}
+                  </text>
+                  {/* Time */}
+                  <text
+                    textAnchor="middle"
+                    dy="1"
+                    style={{ fontFamily: "monospace", fontSize: 7.5, fill: "rgba(255,255,255,0.88)", pointerEvents: "none", userSelect: "none" }}
+                  >
+                    {timeStr}
+                  </text>
+                  {/* Safe-to-call dot */}
+                  <circle cx={0} cy={9} r={3.5} fill={dotColor} style={{ pointerEvents: "none" }} />
+                </g>
               </Marker>
             );
           })}

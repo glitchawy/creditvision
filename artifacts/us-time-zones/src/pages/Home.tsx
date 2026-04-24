@@ -303,6 +303,14 @@ export default function Home() {
   const [convMinute, setConvMinute] = useState(0);
   const [stateSearch, setStateSearch] = useState("");
 
+  const TZ_KEY_TO_CONV: Record<TzKey, ConvTzKey> = {
+    ET: "ET", CT: "CT", MT: "MT", PT: "PT", AKT: "AKT", HT: "HT", AZT: "MT",
+  };
+
+  const matchedState = stateSearch.trim()
+    ? ALL_STATES.find((s) => s.name.toLowerCase().includes(stateSearch.toLowerCase().trim())) ?? null
+    : null;
+
   const syncConverterToNow = useCallback((sourceKey: ConvTzKey) => {
     const sourceIana = CONVERTER_ZONES.find(z => z.key === sourceKey)!.iana;
     const p = new Intl.DateTimeFormat("en-US", {
@@ -323,6 +331,15 @@ export default function Home() {
     const timer = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(timer);
   }, [syncConverterToNow]);
+
+  // Sync converter to matched state's timezone
+  useEffect(() => {
+    if (!matchedState) return;
+    const convKey = TZ_KEY_TO_CONV[matchedState.tz];
+    setConvSource(convKey);
+    syncConverterToNow(convKey);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [matchedState?.name]);
 
   // Build grid dimensions
   const maxCol = Math.max(...MAP_STATES.map((s) => s.col));
@@ -354,9 +371,39 @@ export default function Home() {
         </div>
       </header>
 
+      {/* Global Search Bar */}
+      <div className="max-w-7xl mx-auto w-full mb-8">
+        <div className="relative">
+          <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground pointer-events-none" />
+          <input
+            type="text"
+            placeholder="Search any state to focus it everywhere…"
+            value={stateSearch}
+            onChange={(e) => setStateSearch(e.target.value)}
+            className="w-full bg-card border border-border rounded-2xl pl-12 pr-12 py-3.5 text-sm text-foreground placeholder-muted-foreground focus:outline-none focus:border-primary transition shadow-sm"
+          />
+          {stateSearch && (
+            <button
+              onClick={() => setStateSearch("")}
+              className="absolute right-4 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          )}
+        </div>
+        {matchedState && (
+          <p className="text-xs text-primary mt-2 pl-1 font-medium">
+            Showing: <span className="font-bold">{matchedState.name}</span> — {TZ_COLORS[matchedState.tz].label} Time
+          </p>
+        )}
+      </div>
+
       {/* Timezone Cards */}
       <main className="max-w-7xl mx-auto w-full grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6 mb-12">
-        {TIME_ZONES.map((tz) => {
+        {(matchedState
+          ? TIME_ZONES.filter((tz) => tz.abbrev === matchedState.tz || (matchedState.tz === "AZT" && tz.abbrev === "MT"))
+          : TIME_ZONES
+        ).map((tz) => {
           const { hour, minute, second, dayPeriod, dateStr, offsetStr, isDst } = formatFullTimeIn(now, tz.iana, use24Hour);
           const isLocal = tz.iana === localIana;
           const safe = isSafeToCall(now, tz.iana);
@@ -571,7 +618,7 @@ export default function Home() {
           <MapPin className="w-5 h-5 text-primary" />
           <h2 className="text-xl font-bold tracking-tight">US Time Zone Map</h2>
         </div>
-        <USMap now={now} use24Hour={use24Hour} />
+        <USMap now={now} use24Hour={use24Hour} highlightState={matchedState?.name} />
       </section>
 
       {/* States Table */}
@@ -580,26 +627,6 @@ export default function Home() {
           <Phone className="w-5 h-5 text-primary" />
           <h2 className="text-xl font-bold tracking-tight">All States — Calling Status</h2>
           <span className="text-xs text-muted-foreground ml-auto">Safe hours: 8:00 AM – 9:00 PM local time</span>
-        </div>
-
-        {/* Search bar */}
-        <div className="relative mb-4">
-          <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
-          <input
-            type="text"
-            placeholder="Search state…"
-            value={stateSearch}
-            onChange={(e) => setStateSearch(e.target.value)}
-            className="w-full bg-card border border-border rounded-xl pl-11 pr-10 py-2.5 text-sm text-foreground placeholder-muted-foreground focus:outline-none focus:border-primary transition"
-          />
-          {stateSearch && (
-            <button
-              onClick={() => setStateSearch("")}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
         </div>
 
         <div className="bg-card rounded-2xl border border-border overflow-hidden">
