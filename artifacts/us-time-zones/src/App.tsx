@@ -1,18 +1,55 @@
-import { Switch, Route, Router as WouterRouter } from "wouter";
+import { Switch, Route, Router as WouterRouter, useLocation } from "wouter";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/not-found";
 import Home from "@/pages/Home";
+import CallQueue from "@/pages/CallQueue";
+import { Clock, PhoneCall } from "lucide-react";
 
 const queryClient = new QueryClient();
 
+function TabNav() {
+  const [location, navigate] = useLocation();
+  const tabs = [
+    { path: "/",      label: "Time Zones", icon: Clock },
+    { path: "/queue", label: "Call Queue",  icon: PhoneCall },
+  ];
+  return (
+    <div className="sticky top-0 z-50 bg-[#070e1a]/95 backdrop-blur border-b border-white/8">
+      <div className="max-w-7xl mx-auto px-4 flex gap-1 py-2">
+        {tabs.map(({ path, label, icon: Icon }) => {
+          const active = path === "/" ? location === "/" : location.startsWith(path);
+          return (
+            <button
+              key={path}
+              onClick={() => navigate(path)}
+              className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold transition
+                ${active
+                  ? "bg-sky-600 text-white shadow-lg shadow-sky-900/40"
+                  : "text-white/50 hover:text-white hover:bg-white/8"
+                }`}
+            >
+              <Icon className="w-4 h-4" />
+              {label}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function Router() {
   return (
-    <Switch>
-      <Route path="/" component={Home} />
-      <Route component={NotFound} />
-    </Switch>
+    <>
+      <TabNav />
+      <Switch>
+        <Route path="/" component={Home} />
+        <Route path="/queue" component={CallQueue} />
+        <Route component={NotFound} />
+      </Switch>
+    </>
   );
 }
 
