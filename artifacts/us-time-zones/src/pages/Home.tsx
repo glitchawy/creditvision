@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { Clock, MapPin, Phone, PhoneOff, ArrowLeftRight, RefreshCw } from "lucide-react";
+import { Clock, MapPin, Phone, PhoneOff, ArrowLeftRight, RefreshCw, Search, X } from "lucide-react";
 import USMap from "@/components/USMap";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
@@ -301,6 +301,7 @@ export default function Home() {
   const [convSource, setConvSource] = useState<ConvTzKey>("EGY");
   const [convHour, setConvHour] = useState(12);
   const [convMinute, setConvMinute] = useState(0);
+  const [stateSearch, setStateSearch] = useState("");
 
   const syncConverterToNow = useCallback((sourceKey: ConvTzKey) => {
     const sourceIana = CONVERTER_ZONES.find(z => z.key === sourceKey)!.iana;
@@ -578,7 +579,27 @@ export default function Home() {
         <div className="flex items-center gap-3 mb-4">
           <Phone className="w-5 h-5 text-primary" />
           <h2 className="text-xl font-bold tracking-tight">All States — Calling Status</h2>
-          <span className="text-xs text-muted-foreground ml-auto">Safe hours: 8:00 AM – 8:00 PM local time</span>
+          <span className="text-xs text-muted-foreground ml-auto">Safe hours: 8:00 AM – 9:00 PM local time</span>
+        </div>
+
+        {/* Search bar */}
+        <div className="relative mb-4">
+          <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
+          <input
+            type="text"
+            placeholder="Search state…"
+            value={stateSearch}
+            onChange={(e) => setStateSearch(e.target.value)}
+            className="w-full bg-card border border-border rounded-xl pl-11 pr-10 py-2.5 text-sm text-foreground placeholder-muted-foreground focus:outline-none focus:border-primary transition"
+          />
+          {stateSearch && (
+            <button
+              onClick={() => setStateSearch("")}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
         </div>
 
         <div className="bg-card rounded-2xl border border-border overflow-hidden">
@@ -593,42 +614,56 @@ export default function Home() {
                 </tr>
               </thead>
               <tbody>
-                {ALL_STATES.map((s, i) => {
-                  const iana = TZ_IANA[s.tz];
-                  const timeStr = formatTimeIn(now, iana, use24Hour);
-                  const safe = isSafeToCall(now, iana);
-                  const col = TZ_COLORS[s.tz];
-                  return (
-                    <tr
-                      key={s.name}
-                      data-testid={`state-row-${s.name.replace(/\s+/g, "-").toLowerCase()}`}
-                      className={`border-b border-border/50 transition-colors hover:bg-muted/20 ${i % 2 === 0 ? "" : "bg-muted/10"}`}
-                    >
-                      <td className="px-5 py-3 font-medium text-foreground">{s.name}</td>
-                      <td className="px-5 py-3 font-mono font-semibold text-foreground" data-testid={`state-time-${s.name.replace(/\s+/g, "-").toLowerCase()}`}>
-                        {timeStr}
-                      </td>
-                      <td className="px-5 py-3">
-                        <span className={`inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1 rounded-full border ${col.bg} ${col.border} ${col.text}`}>
-                          {col.label}
-                        </span>
-                      </td>
-                      <td className="px-5 py-3">
-                        <span
-                          data-testid={`state-call-status-${s.name.replace(/\s+/g, "-").toLowerCase()}`}
-                          className={`inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1 rounded-full ${
-                            safe
-                              ? "bg-green-500/10 text-green-400 border border-green-500/30"
-                              : "bg-red-500/10 text-red-400 border border-red-500/30"
-                          }`}
-                        >
-                          {safe ? <Phone className="w-3 h-3" /> : <PhoneOff className="w-3 h-3" />}
-                          {safe ? "Safe to Call" : "Do Not Call"}
-                        </span>
-                      </td>
-                    </tr>
+                {(() => {
+                  const filtered = ALL_STATES.filter((s) =>
+                    s.name.toLowerCase().includes(stateSearch.toLowerCase().trim())
                   );
-                })}
+                  if (filtered.length === 0) {
+                    return (
+                      <tr>
+                        <td colSpan={4} className="px-5 py-10 text-center text-muted-foreground text-sm">
+                          No state found matching "<span className="text-foreground font-medium">{stateSearch}</span>"
+                        </td>
+                      </tr>
+                    );
+                  }
+                  return filtered.map((s, i) => {
+                    const iana = TZ_IANA[s.tz];
+                    const timeStr = formatTimeIn(now, iana, use24Hour);
+                    const safe = isSafeToCall(now, iana);
+                    const col = TZ_COLORS[s.tz];
+                    return (
+                      <tr
+                        key={s.name}
+                        data-testid={`state-row-${s.name.replace(/\s+/g, "-").toLowerCase()}`}
+                        className={`border-b border-border/50 transition-colors hover:bg-muted/20 ${i % 2 === 0 ? "" : "bg-muted/10"}`}
+                      >
+                        <td className="px-5 py-3 font-medium text-foreground">{s.name}</td>
+                        <td className="px-5 py-3 font-mono font-semibold text-foreground" data-testid={`state-time-${s.name.replace(/\s+/g, "-").toLowerCase()}`}>
+                          {timeStr}
+                        </td>
+                        <td className="px-5 py-3">
+                          <span className={`inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1 rounded-full border ${col.bg} ${col.border} ${col.text}`}>
+                            {col.label}
+                          </span>
+                        </td>
+                        <td className="px-5 py-3">
+                          <span
+                            data-testid={`state-call-status-${s.name.replace(/\s+/g, "-").toLowerCase()}`}
+                            className={`inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1 rounded-full ${
+                              safe
+                                ? "bg-green-500/10 text-green-400 border border-green-500/30"
+                                : "bg-red-500/10 text-red-400 border border-red-500/30"
+                            }`}
+                          >
+                            {safe ? <Phone className="w-3 h-3" /> : <PhoneOff className="w-3 h-3" />}
+                            {safe ? "Safe to Call" : "Do Not Call"}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  });
+                })()}
               </tbody>
             </table>
           </div>
