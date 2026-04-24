@@ -1,57 +1,55 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Phone, PhoneCall, PhoneOff, Plus, CheckCircle, Clock, Trash2, ChevronDown, ChevronUp, User } from "lucide-react";
+import { Phone, UserPlus, Trash2, History, ChevronDown, ChevronUp, ArrowRight } from "lucide-react";
 
-interface QueueEntry {
+interface Agent {
   id: string;
-  callerName: string;
-  notes?: string;
+  name: string;
   addedAt: string;
-  status: "waiting" | "taken" | "completed";
-  takenBy?: string;
-  takenAt?: string;
-  completedAt?: string;
 }
 
-async function fetchQueue(): Promise<QueueEntry[]> {
+interface CallRecord {
+  id: string;
+  agentName: string;
+  takenAt: string;
+}
+
+interface QueueState {
+  agents: Agent[];
+  history: CallRecord[];
+}
+
+async function fetchQueue(): Promise<QueueState> {
   const res = await fetch("/api/queue");
   if (!res.ok) throw new Error("Failed to fetch queue");
   return res.json();
 }
 
-async function addCaller(data: { callerName: string; notes?: string }): Promise<QueueEntry> {
-  const res = await fetch("/api/queue", {
+async function addAgent(name: string): Promise<Agent> {
+  const res = await fetch("/api/queue/agents", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(data),
+    body: JSON.stringify({ name }),
   });
-  if (!res.ok) throw new Error("Failed to add caller");
+  if (!res.ok) throw new Error("Failed to add agent");
   return res.json();
 }
 
-async function takeCaller(id: string, agentName: string): Promise<QueueEntry> {
-  const res = await fetch(`/api/queue/${id}/take`, {
-    method: "PATCH",
+async function removeAgent(id: string): Promise<void> {
+  const res = await fetch(`/api/queue/agents/${id}`, { method: "DELETE" });
+  if (!res.ok) throw new Error("Failed to remove agent");
+}
+
+async function acknowledge(): Promise<void> {
+  const res = await fetch("/api/queue/acknowledge", {
+    method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ agentName }),
   });
-  if (!res.ok) throw new Error("Failed to take call");
-  return res.json();
+  if (!res.ok) throw new Error("Failed to acknowledge");
 }
 
-async function completeCaller(id: string): Promise<QueueEntry> {
-  const res = await fetch(`/api/queue/${id}/complete`, {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({}),
-  });
-  if (!res.ok) throw new Error("Failed to complete call");
-  return res.json();
-}
-
-async function deleteCaller(id: string): Promise<void> {
-  const res = await fetch(`/api/queue/${id}`, { method: "DELETE" });
-  if (!res.ok) throw new Error("Failed to delete entry");
+function formatTime(iso: string): string {
+  return new Date(iso).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 }
 
 function timeAgo(iso: string): string {
@@ -61,280 +59,190 @@ function timeAgo(iso: string): string {
   return `${Math.floor(diff / 3600)}h ago`;
 }
 
-function formatTime(iso: string): string {
-  return new Date(iso).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" });
-}
-
 export default function CallQueue() {
   const qc = useQueryClient();
 
-  const { data: queue = [], isLoading, isError } = useQuery({
+  const { data, isLoading, isError } = useQuery({
     queryKey: ["queue"],
     queryFn: fetchQueue,
-    refetchInterval: 3000,
+    refetchInterval: 2000,
   });
 
   const addMutation = useMutation({
-    mutationFn: addCaller,
+    mutationFn: addAgent,
     onSuccess: () => qc.invalidateQueries({ queryKey: ["queue"] }),
   });
 
-  const takeMutation = useMutation({
-    mutationFn: ({ id, agentName }: { id: string; agentName: string }) => takeCaller(id, agentName),
+  const removeMutation = useMutation({
+    mutationFn: removeAgent,
     onSuccess: () => qc.invalidateQueries({ queryKey: ["queue"] }),
   });
 
-  const completeMutation = useMutation({
-    mutationFn: completeCaller,
+  const ackMutation = useMutation({
+    mutationFn: acknowledge,
     onSuccess: () => qc.invalidateQueries({ queryKey: ["queue"] }),
   });
 
-  const deleteMutation = useMutation({
-    mutationFn: deleteCaller,
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["queue"] }),
-  });
+  const [newName, setNewName] = useState("");
+  const [showHistory, setShowHistory] = useState(false);
 
-  const [callerName, setCallerName] = useState("");
-  const [notes, setNotes] = useState("");
-  const [takingId, setTakingId] = useState<string | null>(null);
-  const [agentName, setAgentName] = useState("");
-  const [showCompleted, setShowCompleted] = useState(false);
-
-  const waiting = queue.filter((e) => e.status === "waiting");
-  const taken = queue.filter((e) => e.status === "taken");
-  const completed = queue.filter((e) => e.status === "completed");
+  const agents = data?.agents ?? [];
+  const history = data?.history ?? [];
+  const current = agents[0] ?? null;
+  const upNext = agents.slice(1);
 
   function handleAdd(e: React.FormEvent) {
     e.preventDefault();
-    if (!callerName.trim()) return;
-    addMutation.mutate({ callerName: callerName.trim(), notes: notes.trim() || undefined });
-    setCallerName("");
-    setNotes("");
-  }
-
-  function handleTake(id: string) {
-    if (!agentName.trim()) return;
-    takeMutation.mutate({ id, agentName: agentName.trim() });
-    setTakingId(null);
-    setAgentName("");
+    if (!newName.trim()) return;
+    addMutation.mutate(newName.trim());
+    setNewName("");
   }
 
   return (
-    <div className="min-h-screen bg-[#070e1a] text-white px-4 pb-12">
-      <div className="max-w-3xl mx-auto">
-
-        {/* Add Caller Form */}
-        <div className="bg-[#0f1f38] border border-white/10 rounded-2xl p-6 mb-8">
-          <h2 className="text-lg font-bold text-white mb-4 flex items-center gap-2">
-            <Plus className="w-5 h-5 text-sky-400" />
-            Add Caller to Queue
-          </h2>
-          <form onSubmit={handleAdd} className="flex flex-col gap-3">
-            <input
-              className="bg-[#0a1628] border border-white/15 rounded-xl px-4 py-3 text-white placeholder-white/30 focus:outline-none focus:border-sky-500 transition"
-              placeholder="Caller name *"
-              value={callerName}
-              onChange={(e) => setCallerName(e.target.value)}
-              required
-            />
-            <input
-              className="bg-[#0a1628] border border-white/15 rounded-xl px-4 py-3 text-white placeholder-white/30 focus:outline-none focus:border-sky-500 transition"
-              placeholder="Notes (optional)"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-            />
-            <button
-              type="submit"
-              disabled={addMutation.isPending || !callerName.trim()}
-              className="bg-sky-600 hover:bg-sky-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-semibold rounded-xl px-6 py-3 transition flex items-center justify-center gap-2"
-            >
-              <Plus className="w-4 h-4" />
-              {addMutation.isPending ? "Adding…" : "Add to Queue"}
-            </button>
-          </form>
-        </div>
+    <div className="min-h-screen bg-[#070e1a] text-white px-4 pb-12 pt-6">
+      <div className="max-w-2xl mx-auto flex flex-col gap-8">
 
         {isError && (
-          <div className="text-red-400 text-sm mb-4 px-2">
-            Could not connect to the queue server. Make sure the API server is running.
+          <div className="bg-red-900/30 border border-red-500/30 text-red-400 text-sm rounded-xl px-4 py-3">
+            Cannot connect to the queue server. Make sure the API server is running.
           </div>
         )}
 
-        {/* Waiting Section */}
-        <section className="mb-8">
-          <div className="flex items-center gap-3 mb-4">
-            <Clock className="w-5 h-5 text-amber-400" />
-            <h2 className="text-lg font-bold text-white">Waiting</h2>
-            <span className="bg-amber-500/20 text-amber-400 text-xs font-bold px-2 py-0.5 rounded-full">
-              {waiting.length}
-            </span>
+        {/* Current agent — the one who should take the call */}
+        <section>
+          <div className="text-xs font-bold text-white/40 uppercase tracking-widest mb-3">
+            Current — Take This Call
           </div>
 
           {isLoading && (
-            <div className="text-white/40 text-sm py-8 text-center">Loading queue…</div>
-          )}
-
-          {!isLoading && waiting.length === 0 && (
-            <div className="text-white/30 text-sm py-8 text-center border border-white/5 rounded-2xl">
-              No callers waiting right now.
+            <div className="bg-[#0f1f38] border border-white/10 rounded-2xl p-8 text-center text-white/30 text-sm">
+              Loading…
             </div>
           )}
 
-          <div className="flex flex-col gap-3">
-            {waiting.map((entry, i) => (
-              <div key={entry.id} className="bg-[#0f1f38] border border-amber-500/20 rounded-2xl p-5">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className="w-8 h-8 rounded-full bg-amber-500/20 text-amber-400 text-sm font-bold flex items-center justify-center shrink-0">
-                      {i + 1}
-                    </span>
-                    <div className="min-w-0">
-                      <div className="font-bold text-white text-base truncate">{entry.callerName}</div>
-                      {entry.notes && (
-                        <div className="text-white/50 text-sm mt-0.5 truncate">{entry.notes}</div>
-                      )}
-                      <div className="text-white/30 text-xs mt-1">
-                        Added {formatTime(entry.addedAt)} · {timeAgo(entry.addedAt)}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      onClick={() => deleteMutation.mutate(entry.id)}
-                      className="text-white/20 hover:text-red-400 transition p-1 rounded-lg"
-                      title="Remove from queue"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                    <button
-                      onClick={() => { setTakingId(entry.id); setAgentName(""); }}
-                      className="bg-green-600 hover:bg-green-500 text-white text-sm font-semibold px-4 py-2 rounded-xl transition flex items-center gap-2"
-                    >
-                      <Phone className="w-4 h-4" />
-                      Take Call
-                    </button>
+          {!isLoading && !current && (
+            <div className="bg-[#0f1f38] border border-white/10 rounded-2xl p-8 text-center">
+              <Phone className="w-8 h-8 text-white/15 mx-auto mb-3" />
+              <div className="text-white/40 text-sm">No agents in the queue yet.</div>
+              <div className="text-white/25 text-xs mt-1">Add agents below to start the rotation.</div>
+            </div>
+          )}
+
+          {current && (
+            <div className="bg-gradient-to-br from-green-900/40 to-emerald-900/20 border-2 border-green-500/50 rounded-2xl p-6 flex items-center justify-between gap-4 shadow-lg shadow-green-900/20">
+              <div className="flex items-center gap-4">
+                <div className="w-14 h-14 rounded-full bg-green-500/20 border-2 border-green-500/50 flex items-center justify-center text-green-400 text-2xl font-bold select-none">
+                  {current.name.charAt(0).toUpperCase()}
+                </div>
+                <div>
+                  <div className="text-2xl font-extrabold text-white tracking-tight">{current.name}</div>
+                  <div className="text-green-400 text-sm font-semibold mt-0.5 flex items-center gap-1.5">
+                    <span className="inline-block w-2 h-2 rounded-full bg-green-400 animate-pulse" />
+                    Your turn to take the call
                   </div>
                 </div>
-
-                {/* Inline agent name input */}
-                {takingId === entry.id && (
-                  <div className="mt-4 flex gap-2 items-center border-t border-white/10 pt-4">
-                    <User className="w-4 h-4 text-white/40 shrink-0" />
-                    <input
-                      autoFocus
-                      className="flex-1 bg-[#0a1628] border border-white/15 rounded-xl px-3 py-2 text-white placeholder-white/30 text-sm focus:outline-none focus:border-green-500 transition"
-                      placeholder="Your name (agent)"
-                      value={agentName}
-                      onChange={(e) => setAgentName(e.target.value)}
-                      onKeyDown={(e) => { if (e.key === "Enter") handleTake(entry.id); if (e.key === "Escape") setTakingId(null); }}
-                    />
-                    <button
-                      onClick={() => handleTake(entry.id)}
-                      disabled={!agentName.trim() || takeMutation.isPending}
-                      className="bg-green-600 hover:bg-green-500 disabled:opacity-40 text-white text-sm font-semibold px-4 py-2 rounded-xl transition"
-                    >
-                      Confirm
-                    </button>
-                    <button
-                      onClick={() => setTakingId(null)}
-                      className="text-white/30 hover:text-white text-sm px-2 py-2 transition"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                )}
               </div>
-            ))}
-          </div>
-        </section>
-
-        {/* In Progress Section */}
-        <section className="mb-8">
-          <div className="flex items-center gap-3 mb-4">
-            <PhoneCall className="w-5 h-5 text-green-400" />
-            <h2 className="text-lg font-bold text-white">In Progress</h2>
-            <span className="bg-green-500/20 text-green-400 text-xs font-bold px-2 py-0.5 rounded-full">
-              {taken.length}
-            </span>
-          </div>
-
-          {taken.length === 0 && (
-            <div className="text-white/30 text-sm py-8 text-center border border-white/5 rounded-2xl">
-              No calls in progress.
+              <button
+                onClick={() => ackMutation.mutate()}
+                disabled={ackMutation.isPending}
+                className="bg-green-500 hover:bg-green-400 active:bg-green-600 disabled:opacity-50 text-white font-bold px-6 py-3.5 rounded-xl transition shadow-lg shadow-green-900/40 flex items-center gap-2 whitespace-nowrap"
+              >
+                <Phone className="w-5 h-5" />
+                {ackMutation.isPending ? "Confirming…" : "I took this call"}
+              </button>
             </div>
           )}
+        </section>
 
-          <div className="flex flex-col gap-3">
-            {taken.map((entry) => (
-              <div key={entry.id} className="bg-[#0f1f38] border border-green-500/25 rounded-2xl p-5">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-8 h-8 rounded-full bg-green-500/20 flex items-center justify-center shrink-0">
-                      <PhoneCall className="w-4 h-4 text-green-400" />
+        {/* Up next — the rest of the rotation */}
+        {upNext.length > 0 && (
+          <section>
+            <div className="text-xs font-bold text-white/40 uppercase tracking-widest mb-3">
+              Up Next — In Order
+            </div>
+            <div className="flex flex-col gap-2">
+              {upNext.map((agent, i) => (
+                <div
+                  key={agent.id}
+                  className="bg-[#0f1f38] border border-white/8 rounded-xl px-5 py-3.5 flex items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-3">
+                    <span className="text-white/30 text-sm font-bold w-5 text-center">{i + 2}</span>
+                    <div className="w-8 h-8 rounded-full bg-white/8 flex items-center justify-center text-white/60 font-bold text-sm">
+                      {agent.name.charAt(0).toUpperCase()}
                     </div>
-                    <div className="min-w-0">
-                      <div className="font-bold text-white text-base truncate">{entry.callerName}</div>
-                      {entry.notes && (
-                        <div className="text-white/50 text-sm mt-0.5 truncate">{entry.notes}</div>
-                      )}
-                      <div className="flex items-center gap-1.5 mt-1">
-                        <span className="bg-green-500/20 text-green-400 text-xs font-semibold px-2 py-0.5 rounded-full flex items-center gap-1">
-                          <User className="w-3 h-3" />
-                          {entry.takenBy}
-                        </span>
-                        <span className="text-white/30 text-xs">
-                          · since {entry.takenAt ? formatTime(entry.takenAt) : ""}
-                        </span>
-                      </div>
-                    </div>
+                    <span className="text-white/80 font-semibold">{agent.name}</span>
                   </div>
                   <button
-                    onClick={() => completeMutation.mutate(entry.id)}
-                    disabled={completeMutation.isPending}
-                    className="bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white text-sm font-semibold px-4 py-2 rounded-xl transition flex items-center gap-2 shrink-0"
+                    onClick={() => removeMutation.mutate(agent.id)}
+                    className="text-white/20 hover:text-red-400 transition p-1 rounded-lg"
+                    title="Remove from queue"
                   >
-                    <CheckCircle className="w-4 h-4" />
-                    Done
+                    <Trash2 className="w-4 h-4" />
                   </button>
                 </div>
-              </div>
-            ))}
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Add agent form */}
+        <section>
+          <div className="text-xs font-bold text-white/40 uppercase tracking-widest mb-3">
+            Add Agent to Rotation
           </div>
+          <form onSubmit={handleAdd} className="flex gap-2">
+            <input
+              className="flex-1 bg-[#0f1f38] border border-white/15 rounded-xl px-4 py-3 text-white placeholder-white/25 focus:outline-none focus:border-sky-500 transition"
+              placeholder="Agent name"
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              required
+            />
+            <button
+              type="submit"
+              disabled={addMutation.isPending || !newName.trim()}
+              className="bg-sky-600 hover:bg-sky-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-semibold px-5 py-3 rounded-xl transition flex items-center gap-2 whitespace-nowrap"
+            >
+              <UserPlus className="w-4 h-4" />
+              {addMutation.isPending ? "Adding…" : "Add"}
+            </button>
+          </form>
+          {agents.length > 0 && (
+            <p className="text-white/25 text-xs mt-2 flex items-center gap-1">
+              <ArrowRight className="w-3 h-3" />
+              After each call the agent moves to the back — rotation continues automatically.
+            </p>
+          )}
         </section>
 
-        {/* Completed Section */}
-        {completed.length > 0 && (
+        {/* Call history */}
+        {history.length > 0 && (
           <section>
             <button
-              onClick={() => setShowCompleted((v) => !v)}
-              className="flex items-center gap-3 mb-4 text-white/50 hover:text-white transition"
+              onClick={() => setShowHistory((v) => !v)}
+              className="flex items-center gap-2 text-white/40 hover:text-white transition mb-3 w-full"
             >
-              <PhoneOff className="w-4 h-4" />
-              <span className="text-sm font-semibold">Completed ({completed.length})</span>
-              {showCompleted ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+              <History className="w-4 h-4" />
+              <span className="text-xs font-bold uppercase tracking-widest">
+                Call History ({history.length})
+              </span>
+              {showHistory ? <ChevronUp className="w-3 h-3 ml-auto" /> : <ChevronDown className="w-3 h-3 ml-auto" />}
             </button>
-
-            {showCompleted && (
-              <div className="flex flex-col gap-3">
-                {completed.map((entry) => (
-                  <div key={entry.id} className="bg-[#0f1f38]/60 border border-white/5 rounded-2xl p-4 opacity-70">
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <CheckCircle className="w-5 h-5 text-white/30 shrink-0" />
-                        <div className="min-w-0">
-                          <div className="font-semibold text-white/70 truncate">{entry.callerName}</div>
-                          <div className="text-white/30 text-xs mt-0.5">
-                            Handled by <span className="text-white/50">{entry.takenBy}</span>
-                            {entry.completedAt && ` · completed ${timeAgo(entry.completedAt)}`}
-                          </div>
-                        </div>
+            {showHistory && (
+              <div className="flex flex-col gap-1.5">
+                {history.map((record, i) => (
+                  <div key={record.id} className="bg-[#0f1f38]/60 border border-white/5 rounded-xl px-5 py-3 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <span className="text-white/20 text-xs w-5 text-right">{i + 1}</span>
+                      <div className="w-7 h-7 rounded-full bg-white/5 flex items-center justify-center text-white/40 font-bold text-xs">
+                        {record.agentName.charAt(0).toUpperCase()}
                       </div>
-                      <button
-                        onClick={() => deleteMutation.mutate(entry.id)}
-                        className="text-white/20 hover:text-red-400 transition p-1"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      <span className="text-white/60 font-semibold text-sm">{record.agentName}</span>
+                    </div>
+                    <div className="text-white/30 text-xs text-right">
+                      <div>{formatTime(record.takenAt)}</div>
+                      <div>{timeAgo(record.takenAt)}</div>
                     </div>
                   </div>
                 ))}
