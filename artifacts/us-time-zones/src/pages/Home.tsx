@@ -308,7 +308,11 @@ export default function Home() {
   };
 
   const matchedState = stateSearch.trim()
-    ? ALL_STATES.find((s) => s.name.toLowerCase().includes(stateSearch.toLowerCase().trim())) ?? null
+    ? ALL_STATES.find((s) => {
+        const q = stateSearch.trim().toLowerCase();
+        const abbr = (STATES.find((ms) => ms.name === s.name)?.abbr ?? "").toLowerCase();
+        return s.name.toLowerCase().includes(q) || abbr === q;
+      }) ?? null
     : null;
 
   const syncConverterToNow = useCallback((sourceKey: ConvTzKey) => {
