@@ -1,7 +1,8 @@
 import { Router } from "express";
 import { eq, and, desc } from "drizzle-orm";
-import { scrypt, randomBytes, timingSafeEqual } from "crypto";
+import { scrypt, timingSafeEqual } from "crypto";
 import { promisify } from "util";
+import bcrypt from "bcryptjs";
 import {
   db,
   counterUsersTable,
@@ -15,15 +16,19 @@ const router = Router();
 
 /* ─── Helpers ────────────────────────────────────────────────── */
 async function hashPassword(p: string): Promise<string> {
-  const salt = randomBytes(16).toString("hex");
-  const buf = (await scryptAsync(p, salt, 64)) as Buffer;
-  return `${buf.toString("hex")}.${salt}`;
+  return bcrypt.hash(p, 10);
 }
+
 async function verifyPassword(p: string, stored: string): Promise<boolean> {
+  if (stored.startsWith("$2")) {
+    return bcrypt.compare(p, stored);
+  }
+  // legacy scrypt format: "<hex>.<salt>"
   const [hash, salt] = stored.split(".");
-  const hashBuf = Buffer.from(hash, "hex");
+  if (!hash || !salt) return false;
+  const hashBuf    = Buffer.from(hash, "hex");
   const derivedBuf = (await scryptAsync(p, salt, 64)) as Buffer;
-  return timingSafeEqual(hashBuf, derivedBuf);
+  return hashBuf.length === derivedBuf.length && timingSafeEqual(hashBuf, derivedBuf);
 }
 
 function todayKey(): string { return new Date().toLocaleDateString("en-CA"); }
