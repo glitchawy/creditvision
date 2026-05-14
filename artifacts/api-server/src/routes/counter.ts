@@ -419,6 +419,7 @@ router.get("/counter/leaderboard", async (req, res) => {
 
   entries.sort((a, b) =>
     b.estimatedBonus - a.estimatedBonus ||
+    b.monthEnrolledDebtCents - a.monthEnrolledDebtCents ||
     b.monthDealCount - a.monthDealCount ||
     b.todayCallCount - a.todayCallCount,
   );
