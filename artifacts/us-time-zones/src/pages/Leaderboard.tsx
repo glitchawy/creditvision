@@ -13,14 +13,17 @@ interface LeaderboardEntry {
   rank: number;
   userId: string;
   username: string;
+  plan: "RMS" | "Kuber" | "Both";
   todayCallCount: number;
   todayTalkSeconds: number;
   monthDealCount: number;
   monthEnrolledDebtCents: number;
+  leadsAssigned: number;
   estimatedBonus: number;
   bonusEligible: boolean;
   monthlyMet: boolean;
   todayActivityMet: boolean;
+  [key: string]: unknown;
 }
 
 type MonthlySortKey = "username" | "monthDealCount" | "monthEnrolledDebtCents" | "estimatedBonus";
@@ -167,11 +170,17 @@ export default function Leaderboard() {
                         <Medal className={`w-5 h-5 ${c.medal}`} />
                       </div>
                       <div className="min-w-0">
-                        <div className={`font-extrabold text-base leading-tight truncate ${c.name}`}>
+                        <div className={`font-extrabold text-base leading-tight truncate flex items-center gap-1.5 ${c.name}`}>
                           @{entry.username}
-                          {isMe && <span className="ml-1.5 text-[9px] font-bold bg-sky-500/20 text-sky-400 px-1.5 py-0.5 rounded-full align-middle">You</span>}
+                          {isMe && <span className="text-[9px] font-bold bg-sky-500/20 text-sky-400 px-1.5 py-0.5 rounded-full">You</span>}
                         </div>
-                        <div className={`text-xs font-semibold ${c.medal}`}>Rank #{rank}</div>
+                        <div className="flex items-center gap-2 mt-0.5">
+                          <span className={`text-xs font-semibold ${c.medal}`}>Rank #{rank}</span>
+                          <span className={`text-[9px] font-extrabold uppercase tracking-widest px-1.5 py-0.5 rounded-full ${
+                            entry.plan === "Kuber" ? "bg-violet-500/20 text-violet-300"
+                            : entry.plan === "Both" ? "bg-amber-500/20 text-amber-300"
+                            : "bg-sky-500/20 text-sky-300"}`}>{entry.plan}</span>
+                        </div>
                       </div>
                     </div>
                     {/* Stats */}
@@ -258,6 +267,10 @@ export default function Leaderboard() {
                           <div className="flex items-center gap-2">
                             <span className={`font-bold ${isMe ? "text-sky-400" : "text-white/85"}`}>@{entry.username}</span>
                             {isMe && <span className="text-[9px] font-bold bg-sky-500/20 text-sky-400 px-1.5 py-0.5 rounded-full">You</span>}
+                            <span className={`text-[9px] font-extrabold uppercase tracking-widest px-1.5 py-0.5 rounded-full ${
+                              entry.plan === "Kuber" ? "bg-violet-500/15 text-violet-300"
+                              : entry.plan === "Both" ? "bg-amber-500/15 text-amber-300"
+                              : "bg-sky-500/15 text-sky-300"}`}>{entry.plan}</span>
                           </div>
                         </td>
                         <td className="px-4 py-3">
@@ -331,6 +344,10 @@ export default function Leaderboard() {
                           <div className="flex items-center gap-2">
                             <span className={`font-bold ${isMe ? "text-sky-400" : "text-white/85"}`}>@{entry.username}</span>
                             {isMe && <span className="text-[9px] font-bold bg-sky-500/20 text-sky-400 px-1.5 py-0.5 rounded-full">You</span>}
+                            <span className={`text-[9px] font-extrabold uppercase tracking-widest px-1.5 py-0.5 rounded-full ${
+                              entry.plan === "Kuber" ? "bg-violet-500/15 text-violet-300"
+                              : entry.plan === "Both" ? "bg-amber-500/15 text-amber-300"
+                              : "bg-sky-500/15 text-sky-300"}`}>{entry.plan}</span>
                           </div>
                         </td>
                         <td className="px-4 py-3">

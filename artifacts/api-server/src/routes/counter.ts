@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { eq, and, desc, sum, count } from "drizzle-orm";
+import { eq, and, desc } from "drizzle-orm";
 import { scrypt, randomBytes, timingSafeEqual } from "crypto";
 import { promisify } from "util";
 import {
@@ -7,6 +7,7 @@ import {
   counterUsersTable,
   counterDailyStatsTable,
   counterEnrollmentsTable,
+  counterMonthlyLeadsTable,
 } from "@workspace/db";
 
 const scryptAsync = promisify(scrypt);
@@ -18,7 +19,6 @@ async function hashPassword(p: string): Promise<string> {
   const buf = (await scryptAsync(p, salt, 64)) as Buffer;
   return `${buf.toString("hex")}.${salt}`;
 }
-
 async function verifyPassword(p: string, stored: string): Promise<boolean> {
   const [hash, salt] = stored.split(".");
   const hashBuf = Buffer.from(hash, "hex");
@@ -29,61 +29,123 @@ async function verifyPassword(p: string, stored: string): Promise<boolean> {
 function todayKey(): string { return new Date().toLocaleDateString("en-CA"); }
 function monthKey(): string { return todayKey().slice(0, 7); }
 
-const DAILY_CALL_MIN = 100;
-const DAILY_TALK_MIN = 9000; // 2.5 hours in seconds
+const DAILY_CALL_MIN  = 100;
+const DAILY_TALK_MIN  = 9000; // 2.5 hours in seconds
 
-function calcBonus(
+function final5DayCount(enrollments: { enrolledAt: Date | string }[]): number {
+  const now = new Date();
+  const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  const cutoff  = new Date(now.getFullYear(), now.getMonth(), lastDay - 4);
+  cutoff.setHours(0, 0, 0, 0);
+  return enrollments.filter((e) => new Date(e.enrolledAt) >= cutoff).length;
+}
+
+/* ─── RMS Bonus ──────────────────────────────────────────────── */
+function calcRmsBonus(
   dealCount: number,
   totalDebtCents: number,
   final5Count: number,
   todayCallCount: number,
   todayTalkSeconds: number,
 ) {
-  const totalDebt = totalDebtCents / 100;
+  const totalDebt         = totalDebtCents / 100;
   const enrolledDollarBonus = Math.floor(totalDebt / 25000) * 50;
-  const perDealBonus = dealCount * 35;
+  const perDealBonus      = dealCount * 35;
   let dealCountBonus = 0;
-  if (dealCount >= 9) dealCountBonus = 500;
+  if (dealCount >= 9)      dealCountBonus = 500;
   else if (dealCount >= 7) dealCountBonus = 350;
   else if (dealCount >= 5) dealCountBonus = 200;
   else if (dealCount >= 3) dealCountBonus = 100;
   let pushBonus = 0;
-  if (final5Count >= 3) pushBonus = 200;
+  if (final5Count >= 3)      pushBonus = 200;
   else if (final5Count >= 2) pushBonus = 100;
   const total = enrolledDollarBonus + perDealBonus + dealCountBonus + pushBonus;
 
-  // All three gates must pass for bonus eligibility:
-  // 1. Monthly: minimum $25k enrolled debt
-  // 2. Monthly: minimum 2 deals
-  // 3. Daily: 100+ calls AND 2.5h+ talk time today
-  const monthlyMet      = totalDebt >= 25000 && dealCount >= 2;
+  const monthlyMet       = totalDebt >= 25000 && dealCount >= 2;
   const todayActivityMet = todayCallCount >= DAILY_CALL_MIN && todayTalkSeconds >= DAILY_TALK_MIN;
-  const eligible        = monthlyMet && todayActivityMet;
+  const eligible         = monthlyMet && todayActivityMet;
 
   return { enrolledDollarBonus, perDealBonus, dealCountBonus, pushBonus, total, eligible, monthlyMet, todayActivityMet };
 }
 
-function final5DayCount(enrollments: { enrolledAt: Date | string }[]): number {
-  const now = new Date();
-  const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-  const cutoff = new Date(now.getFullYear(), now.getMonth(), lastDay - 4);
-  cutoff.setHours(0, 0, 0, 0);
-  return enrollments.filter((e) => new Date(e.enrolledAt) >= cutoff).length;
+/* ─── Kuber Bonus ────────────────────────────────────────────── */
+function calcKuberBonus(
+  dealCount: number,
+  leadsAssigned: number,
+  final5Count: number,
+  todayCallCount: number,
+  todayTalkSeconds: number,
+) {
+  const conversionRate = leadsAssigned > 0 ? (dealCount / leadsAssigned) * 100 : 0;
+
+  // A. Per-enrollment conversion-based bonus
+  let perEnrollmentRate = 0;
+  if (conversionRate >= 16)      perEnrollmentRate = 70;
+  else if (conversionRate >= 14) perEnrollmentRate = 55;
+  else if (conversionRate >= 12) perEnrollmentRate = 40;
+  else if (conversionRate >= 10) perEnrollmentRate = 25;
+  const conversionBonus = perEnrollmentRate * dealCount;
+
+  // B. Volume bonus
+  let volumeBonus = 0;
+  if (dealCount >= 15)      volumeBonus = 600;
+  else if (dealCount >= 13) volumeBonus = 450;
+  else if (dealCount >= 11) volumeBonus = 300;
+  else if (dealCount >= 9)  volumeBonus = 200;
+  else if (dealCount >= 7)  volumeBonus = 150;
+  else if (dealCount >= 5)  volumeBonus = 100;
+
+  // C. Conversion accelerator
+  let acceleratorBonus = 0;
+  if (conversionRate >= 16)      acceleratorBonus = 500;
+  else if (conversionRate >= 15) acceleratorBonus = 300;
+  else if (conversionRate >= 14) acceleratorBonus = 200;
+  else if (conversionRate >= 13) acceleratorBonus = 100;
+
+  // D. Final 5-day push (Kuber: 3+ = $100, 5+ = $200)
+  let pushBonus = 0;
+  if (final5Count >= 5)      pushBonus = 200;
+  else if (final5Count >= 3) pushBonus = 100;
+
+  const total = conversionBonus + volumeBonus + acceleratorBonus + pushBonus;
+
+  const monthlyMet       = conversionRate >= 10 && dealCount > 0;
+  const todayActivityMet = todayCallCount >= DAILY_CALL_MIN && todayTalkSeconds >= DAILY_TALK_MIN;
+  const eligible         = monthlyMet && todayActivityMet;
+
+  return {
+    conversionRate: Math.round(conversionRate * 10) / 10,
+    perEnrollmentRate,
+    conversionBonus,
+    volumeBonus,
+    acceleratorBonus,
+    pushBonus,
+    total,
+    eligible,
+    monthlyMet,
+    todayActivityMet,
+  };
 }
 
 /* ─── Auth ───────────────────────────────────────────────────── */
+const VALID_PLANS = ["RMS", "Kuber", "Both"] as const;
+type Plan = (typeof VALID_PLANS)[number];
+
 router.post("/counter/register", async (req, res) => {
-  const { username, password } = req.body as { username?: string; password?: string };
+  const { username, password, plan } = req.body as { username?: string; password?: string; plan?: string };
   if (!username?.trim() || !password?.trim()) {
     res.status(400).json({ error: "username and password are required" }); return;
+  }
+  if (!plan || !VALID_PLANS.includes(plan as Plan)) {
+    res.status(400).json({ error: "plan must be RMS, Kuber, or Both" }); return;
   }
   const exists = await db.select({ id: counterUsersTable.id }).from(counterUsersTable)
     .where(eq(counterUsersTable.username, username.trim().toLowerCase()));
   if (exists.length) { res.status(409).json({ error: "Username already taken" }); return; }
   const passwordHash = await hashPassword(password);
   const [user] = await db.insert(counterUsersTable)
-    .values({ username: username.trim().toLowerCase(), passwordHash })
-    .returning({ id: counterUsersTable.id, username: counterUsersTable.username });
+    .values({ username: username.trim().toLowerCase(), passwordHash, plan })
+    .returning({ id: counterUsersTable.id, username: counterUsersTable.username, plan: counterUsersTable.plan });
   res.status(201).json(user);
 });
 
@@ -97,7 +159,7 @@ router.post("/counter/login", async (req, res) => {
   if (!user) { res.status(401).json({ error: "Invalid username or password" }); return; }
   const ok = await verifyPassword(password, user.passwordHash);
   if (!ok) { res.status(401).json({ error: "Invalid username or password" }); return; }
-  res.json({ id: user.id, username: user.username });
+  res.json({ id: user.id, username: user.username, plan: user.plan });
 });
 
 /* ─── Daily stats ────────────────────────────────────────────── */
@@ -131,26 +193,68 @@ router.get("/counter/users/:userId/history", async (req, res) => {
   res.json(rows.filter((r) => r.date !== today));
 });
 
+/* ─── Monthly leads (Kuber) ──────────────────────────────────── */
+router.get("/counter/users/:userId/leads", async (req, res) => {
+  const month = (req.query.month as string) || monthKey();
+  const [row] = await db.select().from(counterMonthlyLeadsTable)
+    .where(and(eq(counterMonthlyLeadsTable.userId, req.params.userId), eq(counterMonthlyLeadsTable.month, month)));
+  res.json({ leadsAssigned: row?.leadsAssigned ?? 0, month });
+});
+
+router.put("/counter/users/:userId/leads", async (req, res) => {
+  const { leadsAssigned } = req.body as { leadsAssigned?: number };
+  if (leadsAssigned == null || leadsAssigned < 0) {
+    res.status(400).json({ error: "leadsAssigned must be a non-negative number" }); return;
+  }
+  const month = monthKey();
+  const [row] = await db.insert(counterMonthlyLeadsTable)
+    .values({ userId: req.params.userId, month, leadsAssigned })
+    .onConflictDoUpdate({
+      target: [counterMonthlyLeadsTable.userId, counterMonthlyLeadsTable.month],
+      set: { leadsAssigned, updatedAt: new Date() },
+    }).returning();
+  res.json(row);
+});
+
 /* ─── Enrollments ────────────────────────────────────────────── */
 router.get("/counter/users/:userId/enrollments", async (req, res) => {
   const month = (req.query.month as string) || monthKey();
-  const [rows, todayStats] = await Promise.all([
+  const [user, rows, todayStats, leadsRow] = await Promise.all([
+    db.select({ plan: counterUsersTable.plan }).from(counterUsersTable)
+      .where(eq(counterUsersTable.id, req.params.userId)).then((r) => r[0] ?? null),
     db.select().from(counterEnrollmentsTable)
-      .where(and(
-        eq(counterEnrollmentsTable.userId, req.params.userId),
-        eq(counterEnrollmentsTable.month, month),
-      ))
+      .where(and(eq(counterEnrollmentsTable.userId, req.params.userId), eq(counterEnrollmentsTable.month, month)))
       .orderBy(desc(counterEnrollmentsTable.enrolledAt)),
     db.select().from(counterDailyStatsTable)
-      .where(and(
-        eq(counterDailyStatsTable.userId, req.params.userId),
-        eq(counterDailyStatsTable.date, todayKey()),
-      )).then((r) => r[0] ?? null),
+      .where(and(eq(counterDailyStatsTable.userId, req.params.userId), eq(counterDailyStatsTable.date, todayKey())))
+      .then((r) => r[0] ?? null),
+    db.select().from(counterMonthlyLeadsTable)
+      .where(and(eq(counterMonthlyLeadsTable.userId, req.params.userId), eq(counterMonthlyLeadsTable.month, month)))
+      .then((r) => r[0] ?? null),
   ]);
-  const totalDebtCents = rows.reduce((s, r) => s + r.enrolledAmountCents, 0);
-  const f5 = final5DayCount(rows);
-  const bonus = calcBonus(rows.length, totalDebtCents, f5, todayStats?.callCount ?? 0, todayStats?.talkSeconds ?? 0);
-  res.json({ enrollments: rows, totalDebtCents, dealCount: rows.length, final5DayCount: f5, bonus });
+
+  const plan            = user?.plan ?? "RMS";
+  const totalDebtCents  = rows.reduce((s, r) => s + r.enrolledAmountCents, 0);
+  const f5              = final5DayCount(rows);
+  const calls           = todayStats?.callCount ?? 0;
+  const talk            = todayStats?.talkSeconds ?? 0;
+  const leadsAssigned   = leadsRow?.leadsAssigned ?? 0;
+
+  const rmsBonus   = (plan === "RMS"   || plan === "Both") ? calcRmsBonus(rows.length, totalDebtCents, f5, calls, talk)    : null;
+  const kuberBonus = (plan === "Kuber" || plan === "Both") ? calcKuberBonus(rows.length, leadsAssigned, f5, calls, talk) : null;
+
+  res.json({
+    enrollments: rows,
+    totalDebtCents,
+    dealCount: rows.length,
+    final5DayCount: f5,
+    leadsAssigned,
+    plan,
+    rmsBonus,
+    kuberBonus,
+    // convenience: primary bonus for display
+    bonus: rmsBonus ?? kuberBonus,
+  });
 });
 
 router.post("/counter/users/:userId/enrollments", async (req, res) => {
@@ -177,36 +281,51 @@ router.get("/counter/leaderboard", async (req, res) => {
   const month = (req.query.month as string) || monthKey();
   const today = todayKey();
 
-  const users = await db.select({ id: counterUsersTable.id, username: counterUsersTable.username })
+  const users = await db.select({ id: counterUsersTable.id, username: counterUsersTable.username, plan: counterUsersTable.plan })
     .from(counterUsersTable);
 
   const entries = await Promise.all(users.map(async (user) => {
-    const [todayStats] = await db.select().from(counterDailyStatsTable)
-      .where(and(eq(counterDailyStatsTable.userId, user.id), eq(counterDailyStatsTable.date, today)));
-
-    const enrollments = await db.select().from(counterEnrollmentsTable)
-      .where(and(eq(counterEnrollmentsTable.userId, user.id), eq(counterEnrollmentsTable.month, month)));
+    const [todayStats, enrollments, leadsRow] = await Promise.all([
+      db.select().from(counterDailyStatsTable)
+        .where(and(eq(counterDailyStatsTable.userId, user.id), eq(counterDailyStatsTable.date, today)))
+        .then((r) => r[0] ?? null),
+      db.select().from(counterEnrollmentsTable)
+        .where(and(eq(counterEnrollmentsTable.userId, user.id), eq(counterEnrollmentsTable.month, month))),
+      db.select().from(counterMonthlyLeadsTable)
+        .where(and(eq(counterMonthlyLeadsTable.userId, user.id), eq(counterMonthlyLeadsTable.month, month)))
+        .then((r) => r[0] ?? null),
+    ]);
 
     const totalDebtCents = enrollments.reduce((s, e) => s + e.enrolledAmountCents, 0);
-    const f5 = final5DayCount(enrollments);
-    const bonus = calcBonus(enrollments.length, totalDebtCents, f5, todayStats?.callCount ?? 0, todayStats?.talkSeconds ?? 0);
+    const f5             = final5DayCount(enrollments);
+    const calls          = todayStats?.callCount ?? 0;
+    const talk           = todayStats?.talkSeconds ?? 0;
+    const leadsAssigned  = leadsRow?.leadsAssigned ?? 0;
+
+    const rmsBonus   = (user.plan === "RMS"   || user.plan === "Both") ? calcRmsBonus(enrollments.length, totalDebtCents, f5, calls, talk)    : null;
+    const kuberBonus = (user.plan === "Kuber" || user.plan === "Both") ? calcKuberBonus(enrollments.length, leadsAssigned, f5, calls, talk) : null;
+    const primary    = rmsBonus ?? kuberBonus!;
 
     return {
       userId: user.id,
       username: user.username,
-      todayCallCount: todayStats?.callCount ?? 0,
-      todayTalkSeconds: todayStats?.talkSeconds ?? 0,
+      plan: user.plan,
+      todayCallCount: calls,
+      todayTalkSeconds: talk,
       monthDealCount: enrollments.length,
       monthEnrolledDebtCents: totalDebtCents,
-      estimatedBonus: bonus.total,
-      bonusEligible: bonus.eligible,
-      monthlyMet: bonus.monthlyMet,
-      todayActivityMet: bonus.todayActivityMet,
+      leadsAssigned,
+      estimatedBonus: (rmsBonus?.total ?? 0) + (kuberBonus?.total ?? 0),
+      bonusEligible: primary.eligible,
+      monthlyMet: primary.monthlyMet,
+      todayActivityMet: primary.todayActivityMet,
+      rmsBonus,
+      kuberBonus,
     };
   }));
 
   entries.sort((a, b) =>
-    b.monthEnrolledDebtCents - a.monthEnrolledDebtCents ||
+    b.estimatedBonus - a.estimatedBonus ||
     b.monthDealCount - a.monthDealCount ||
     b.todayCallCount - a.todayCallCount,
   );

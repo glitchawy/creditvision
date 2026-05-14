@@ -6,6 +6,7 @@ export const counterUsersTable = pgTable("counter_users", {
   id: uuid("id").primaryKey().defaultRandom(),
   username: text("username").notNull().unique(),
   passwordHash: text("password_hash").notNull(),
+  plan: text("plan").notNull().default("RMS"), // "RMS" | "Kuber" | "Both"
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
