@@ -341,6 +341,8 @@ router.get("/counter/leaderboard", async (req, res) => {
       todayCallCount: calls,
       todayTalkSeconds: talk,
       monthDealCount: enrollments.length,
+      rmsDealCount: rmsEnrollments.length,
+      kuberDealCount: kuberEnrollments.length,
       monthEnrolledDebtCents: totalDebtCents,
       leadsAssigned,
       estimatedBonus: (rmsBonus?.total ?? 0) + (kuberBonus?.total ?? 0),
