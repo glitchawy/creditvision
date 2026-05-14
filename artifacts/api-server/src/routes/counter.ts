@@ -127,6 +127,24 @@ function calcKuberBonus(
   };
 }
 
+/* ─── Admin: hash & save a plain-text password ───────────────── */
+router.post("/counter/admin/reset-password", async (req, res) => {
+  const secret = process.env.SESSION_SECRET;
+  if (!secret || req.headers["x-admin-secret"] !== secret) {
+    res.status(401).json({ error: "Unauthorized" }); return;
+  }
+  const { userId, newPassword } = req.body as { userId?: string; newPassword?: string };
+  if (!userId?.trim() || !newPassword?.trim()) {
+    res.status(400).json({ error: "userId and newPassword are required" }); return;
+  }
+  const [user] = await db.select({ id: counterUsersTable.id, username: counterUsersTable.username })
+    .from(counterUsersTable).where(eq(counterUsersTable.id, userId.trim()));
+  if (!user) { res.status(404).json({ error: "User not found" }); return; }
+  const passwordHash = await hashPassword(newPassword.trim());
+  await db.update(counterUsersTable).set({ passwordHash }).where(eq(counterUsersTable.id, user.id));
+  res.json({ ok: true, username: user.username });
+});
+
 /* ─── Auth ───────────────────────────────────────────────────── */
 const VALID_PLANS = ["RMS", "Kuber", "Both"] as const;
 type Plan = (typeof VALID_PLANS)[number];
