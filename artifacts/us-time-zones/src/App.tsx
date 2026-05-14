@@ -6,16 +6,18 @@ import NotFound from "@/pages/not-found";
 import Home from "@/pages/Home";
 import CallQueue from "@/pages/CallQueue";
 import CallCounter from "@/pages/CallCounter";
-import { Clock, PhoneCall, BarChart2 } from "lucide-react";
+import Leaderboard from "@/pages/Leaderboard";
+import { Clock, PhoneCall, BarChart2, Trophy } from "lucide-react";
 
 const queryClient = new QueryClient();
 
 function TabNav() {
   const [location, navigate] = useLocation();
   const tabs = [
-    { path: "/",        label: "Time Zones",   icon: Clock },
-    { path: "/queue",   label: "Call Queue",   icon: PhoneCall },
-    { path: "/counter", label: "Call Counter", icon: BarChart2 },
+    { path: "/",            label: "Time Zones",   icon: Clock },
+    { path: "/queue",       label: "Call Queue",   icon: PhoneCall },
+    { path: "/counter",     label: "Call Counter", icon: BarChart2 },
+    { path: "/leaderboard", label: "Leaderboard",  icon: Trophy },
   ];
   return (
     <div className="sticky top-0 z-50 bg-[#070e1a]/95 backdrop-blur border-b border-white/8">
@@ -23,15 +25,9 @@ function TabNav() {
         {tabs.map(({ path, label, icon: Icon }) => {
           const active = path === "/" ? location === "/" : location.startsWith(path);
           return (
-            <button
-              key={path}
-              onClick={() => navigate(path)}
+            <button key={path} onClick={() => navigate(path)}
               className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold transition
-                ${active
-                  ? "bg-sky-600 text-white shadow-lg shadow-sky-900/40"
-                  : "text-white/50 hover:text-white hover:bg-white/8"
-                }`}
-            >
+                ${active ? "bg-sky-600 text-white shadow-lg shadow-sky-900/40" : "text-white/50 hover:text-white hover:bg-white/8"}`}>
               <Icon className="w-4 h-4" />
               {label}
             </button>
@@ -50,6 +46,7 @@ function Router() {
         <Route path="/" component={Home} />
         <Route path="/queue" component={CallQueue} />
         <Route path="/counter" component={CallCounter} />
+        <Route path="/leaderboard" component={Leaderboard} />
         <Route component={NotFound} />
       </Switch>
     </>
