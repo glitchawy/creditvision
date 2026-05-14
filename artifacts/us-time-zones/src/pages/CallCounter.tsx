@@ -18,6 +18,7 @@ interface TodayStats { callCount: number; talkSeconds: number; }
 interface DayRecord  { date: string; callCount: number; talkSeconds: number; }
 interface Enrollment {
   id: string; userId: string; enrolledAmountCents: number; month: string; enrolledAt: string;
+  planAssigned: "RMS" | "Kuber";
 }
 interface RmsBonus {
   enrolledDollarBonus: number; perDealBonus: number; dealCountBonus: number;
@@ -32,12 +33,14 @@ interface EnrollmentSummary {
   enrollments: Enrollment[];
   totalDebtCents: number;
   dealCount: number;
+  rmsDealCount: number;
+  kuberDealCount: number;
   final5DayCount: number;
   leadsAssigned: number;
   plan: Plan;
   rmsBonus: RmsBonus | null;
   kuberBonus: KuberBonus | null;
-  bonus: RmsBonus | KuberBonus; // primary for compatibility
+  bonus: RmsBonus | KuberBonus;
 }
 
 /* ─── API helpers ────────────────────────────────────────────── */
@@ -144,20 +147,22 @@ function BonusPlanSection({ label, color, eligible, monthlyMet, todayActivityMet
 }
 
 function BonusCard({ summary }: { summary: EnrollmentSummary }) {
-  const { dealCount, totalDebtCents, final5DayCount, leadsAssigned, plan, rmsBonus, kuberBonus } = summary;
+  const { dealCount, rmsDealCount, kuberDealCount, totalDebtCents, final5DayCount, leadsAssigned, plan, rmsBonus, kuberBonus } = summary;
+  const rmsCount   = plan === "Both" ? rmsDealCount   : dealCount;
+  const kuberCount = plan === "Both" ? kuberDealCount : dealCount;
   const grandTotal = (rmsBonus?.total ?? 0) + (kuberBonus?.total ?? 0);
   const anyEligible = rmsBonus?.eligible || kuberBonus?.eligible;
 
   const rmsRows = rmsBonus ? [
-    { label: `Per-deal ($35 × ${dealCount})`, amount: rmsBonus.perDealBonus },
+    { label: `Per-deal ($35 × ${rmsCount})`, amount: rmsBonus.perDealBonus },
     { label: `Enrolled debt (${fmtMoney(totalDebtCents)} ÷ $25k × $50)`, amount: rmsBonus.enrolledDollarBonus },
-    { label: `Deal count bonus (${dealCount} deals)`, amount: rmsBonus.dealCountBonus },
+    { label: `Deal count bonus (${rmsCount} deals)`, amount: rmsBonus.dealCountBonus },
     { label: `Final 5-day push (${final5DayCount} enrollments)`, amount: rmsBonus.pushBonus },
   ].filter((r) => r.amount > 0) : [];
 
   const kuberRows = kuberBonus ? [
-    { label: `Conversion bonus ($${kuberBonus.perEnrollmentRate} × ${dealCount})`, amount: kuberBonus.conversionBonus },
-    { label: `Volume bonus (${dealCount} enrollments)`, amount: kuberBonus.volumeBonus },
+    { label: `Conversion bonus ($${kuberBonus.perEnrollmentRate} × ${kuberCount})`, amount: kuberBonus.conversionBonus },
+    { label: `Volume bonus (${kuberCount} enrollments)`, amount: kuberBonus.volumeBonus },
     { label: `Accelerator (${kuberBonus.conversionRate}% rate)`, amount: kuberBonus.acceleratorBonus },
     { label: `Final 5-day push (${final5DayCount} enrollments)`, amount: kuberBonus.pushBonus },
   ].filter((r) => r.amount > 0) : [];
@@ -476,14 +481,19 @@ function GoalPanel({ today, enrollSummary, session }: { today: TodayStats; enrol
   const callsDone  = today.callCount >= TARGET_CALLS;
   const talkDone   = today.talkSeconds >= TARGET_SECONDS;
   const dealCount     = enrollSummary?.dealCount ?? 0;
+  const rmsDealCount  = enrollSummary?.rmsDealCount ?? dealCount;
+  const kuberDealCount = enrollSummary?.kuberDealCount ?? dealCount;
   const totalDebt     = enrollSummary?.totalDebtCents ?? 0;
   const leadsAssigned = enrollSummary?.leadsAssigned ?? 0;
-  const convRate      = leadsAssigned > 0 ? (dealCount / leadsAssigned) * 100 : 0;
   const plan          = session.plan;
-  const f5            = enrollSummary?.final5DayCount ?? 0;
+  // For "Both" users use plan-specific counts; single-plan users use total
+  const rmsCount   = plan === "Both" ? rmsDealCount   : dealCount;
+  const kuberCount = plan === "Both" ? kuberDealCount : dealCount;
+  const convRate   = leadsAssigned > 0 ? (kuberCount / leadsAssigned) * 100 : 0;
+  const f5         = enrollSummary?.final5DayCount ?? 0;
 
   const debtDone = totalDebt >= 2_500_000;
-  const dealMin  = dealCount >= 2;
+  const dealMin  = rmsCount >= 2;
   const convDone = convRate >= 10;
 
   const dailyGoals = [
@@ -492,14 +502,14 @@ function GoalPanel({ today, enrollSummary, session }: { today: TodayStats; enrol
   ];
   const monthlyGoals = plan === "RMS" ? [
     { done: debtDone, label: "$25,000 enrolled debt",   detail: `${fmtMoney(2_500_000 - totalDebt)} more needed`, urgent: false },
-    { done: dealMin,  label: "2 deals minimum",         detail: `${2 - dealCount} more deal${2 - dealCount !== 1 ? "s" : ""} needed`, urgent: false },
+    { done: dealMin,  label: "2 deals minimum",         detail: `${2 - rmsCount} more deal${2 - rmsCount !== 1 ? "s" : ""} needed`, urgent: false },
   ] : plan === "Kuber" ? [
-    { done: convDone,       label: "10%+ conversion rate", detail: leadsAssigned === 0 ? "Enter leads assigned below" : `Current: ${convRate.toFixed(1)}%`, urgent: !convDone },
-    { done: dealCount > 0,  label: "At least 1 enrollment", detail: "Log enrollments below", urgent: false },
+    { done: convDone,        label: "10%+ conversion rate",  detail: leadsAssigned === 0 ? "Enter leads assigned below" : `Current: ${convRate.toFixed(1)}%`, urgent: !convDone },
+    { done: kuberCount > 0,  label: "At least 1 enrollment", detail: "Log enrollments below", urgent: false },
   ] : [
-    { done: debtDone, label: "$25k debt (RMS)",   detail: `${fmtMoney(2_500_000 - totalDebt)} more needed`, urgent: false },
-    { done: dealMin,  label: "2 deals min (RMS)", detail: `${2 - dealCount} more needed`, urgent: false },
-    { done: convDone, label: "10%+ rate (Kuber)", detail: leadsAssigned === 0 ? "Enter leads assigned" : `${convRate.toFixed(1)}% currently`, urgent: !convDone },
+    { done: debtDone, label: `$25k debt · RMS (${rmsCount} deals)`,   detail: `${fmtMoney(2_500_000 - totalDebt)} more needed`, urgent: false },
+    { done: dealMin,  label: "2 RMS deals minimum",                    detail: `${2 - rmsCount} more needed`, urgent: false },
+    { done: convDone, label: "10%+ rate · Kuber",                      detail: leadsAssigned === 0 ? "Enter leads assigned" : `${convRate.toFixed(1)}% currently`, urgent: !convDone },
   ];
 
   const allGoals  = [...dailyGoals, ...monthlyGoals];
@@ -511,8 +521,8 @@ function GoalPanel({ today, enrollSummary, session }: { today: TodayStats; enrol
   const RMS_TIER_BONUS: Record<number, number>   = { 3: 100, 5: 200, 7: 350, 9: 500 };
   const KUBER_VOL_BONUS: Record<number, number>  = { 5: 100, 7: 150, 9: 200, 11: 300, 13: 450, 15: 600 };
 
-  const nextRmsTier   = RMS_DEAL_TIERS.find((t)  => dealCount < t) ?? null;
-  const nextKuberTier = KUBER_VOL_TIERS.find((t) => dealCount < t) ?? null;
+  const nextRmsTier   = RMS_DEAL_TIERS.find((t)  => rmsCount < t) ?? null;
+  const nextKuberTier = KUBER_VOL_TIERS.find((t) => kuberCount < t) ?? null;
 
   const nextDebtMilestone = (Math.floor(totalDebt / 2_500_000) + 1) * 2_500_000;
   const debtIntoSlot = totalDebt % 2_500_000;
@@ -576,7 +586,7 @@ function GoalPanel({ today, enrollSummary, session }: { today: TodayStats; enrol
             <div className="flex items-center justify-between mb-1.5">
               <span className="text-white/55 text-xs font-semibold">RMS deal count bonus</span>
               {nextRmsTier ? (
-                <span className="text-xs text-white/30">{dealCount}/{nextRmsTier}</span>
+                <span className="text-xs text-white/30">{rmsCount}/{nextRmsTier}</span>
               ) : (
                 <span className="text-xs text-yellow-400 font-bold">Max! +$500</span>
               )}
@@ -585,16 +595,16 @@ function GoalPanel({ today, enrollSummary, session }: { today: TodayStats; enrol
               <>
                 <div className="h-1.5 bg-white/6 rounded-full overflow-hidden mb-1.5">
                   <div className="h-full bg-sky-500 rounded-full transition-all duration-500"
-                    style={{ width: `${(dealCount / nextRmsTier) * 100}%` }} />
+                    style={{ width: `${(rmsCount / nextRmsTier) * 100}%` }} />
                 </div>
                 <div className="text-white/30 text-xs">
-                  {nextRmsTier - dealCount} more deal{nextRmsTier - dealCount !== 1 ? "s" : ""} → unlock +${RMS_TIER_BONUS[nextRmsTier]}
+                  {nextRmsTier - rmsCount} more deal{nextRmsTier - rmsCount !== 1 ? "s" : ""} → unlock +${RMS_TIER_BONUS[nextRmsTier]}
                 </div>
               </>
             )}
             <div className="flex gap-1 mt-2">
               {RMS_DEAL_TIERS.map((t) => (
-                <div key={t} className={`flex-1 h-1 rounded-full ${dealCount >= t ? "bg-yellow-400" : "bg-white/8"}`} />
+                <div key={t} className={`flex-1 h-1 rounded-full ${rmsCount >= t ? "bg-yellow-400" : "bg-white/8"}`} />
               ))}
             </div>
           </div>
@@ -606,7 +616,7 @@ function GoalPanel({ today, enrollSummary, session }: { today: TodayStats; enrol
             <div className="flex items-center justify-between mb-1.5">
               <span className="text-white/55 text-xs font-semibold">Kuber volume bonus</span>
               {nextKuberTier ? (
-                <span className="text-xs text-white/30">{dealCount}/{nextKuberTier}</span>
+                <span className="text-xs text-white/30">{kuberCount}/{nextKuberTier}</span>
               ) : (
                 <span className="text-xs text-yellow-400 font-bold">Max! +$600</span>
               )}
@@ -615,16 +625,16 @@ function GoalPanel({ today, enrollSummary, session }: { today: TodayStats; enrol
               <>
                 <div className="h-1.5 bg-white/6 rounded-full overflow-hidden mb-1.5">
                   <div className="h-full bg-violet-500 rounded-full transition-all duration-500"
-                    style={{ width: `${(dealCount / nextKuberTier) * 100}%` }} />
+                    style={{ width: `${(kuberCount / nextKuberTier) * 100}%` }} />
                 </div>
                 <div className="text-white/30 text-xs">
-                  {nextKuberTier - dealCount} more enrollment{nextKuberTier - dealCount !== 1 ? "s" : ""} → unlock +${KUBER_VOL_BONUS[nextKuberTier]}
+                  {nextKuberTier - kuberCount} more enrollment{nextKuberTier - kuberCount !== 1 ? "s" : ""} → unlock +${KUBER_VOL_BONUS[nextKuberTier]}
                 </div>
               </>
             )}
             <div className="flex gap-0.5 mt-2">
               {KUBER_VOL_TIERS.map((t) => (
-                <div key={t} className={`flex-1 h-1 rounded-full ${dealCount >= t ? "bg-violet-400" : "bg-white/8"}`} />
+                <div key={t} className={`flex-1 h-1 rounded-full ${kuberCount >= t ? "bg-violet-400" : "bg-white/8"}`} />
               ))}
             </div>
           </div>
@@ -703,6 +713,7 @@ function CounterApp({ session, onLogout }: { session: Session; onLogout: () => v
   const [enrollSummary, setEnrollSummary] = useState<EnrollmentSummary | null>(null);
   const [amountInput, setAmountInput] = useState("");
   const [enrollDate, setEnrollDate] = useState(() => new Date().toLocaleDateString("en-CA")); // YYYY-MM-DD
+  const [enrollPlan, setEnrollPlan] = useState<"RMS" | "Kuber">("RMS"); // only used for "Both" users
   const [enrollError, setEnrollError] = useState("");
   const [hours, setHours] = useState("0"), [minutes, setMinutes] = useState("0"), [seconds, setSeconds] = useState("0");
   const [shake, setShake] = useState(false);
@@ -771,7 +782,11 @@ function CounterApp({ session, onLogout }: { session: Session; onLogout: () => v
     if (!amount || amount <= 0) { setEnrollError("Enter a valid dollar amount"); return; }
     setEnrollError("");
     try {
-      await apiPost(`/counter/users/${session.id}/enrollments`, { amountDollars: amount, date: enrollDate });
+      await apiPost(`/counter/users/${session.id}/enrollments`, {
+        amountDollars: amount,
+        date: enrollDate,
+        ...(session.plan === "Both" && { planAssigned: enrollPlan }),
+      });
       setAmountInput("");
       loadEnrollments();
     } catch (err: unknown) {
@@ -934,14 +949,45 @@ function CounterApp({ session, onLogout }: { session: Session; onLogout: () => v
             </div>
             {enrollSummary && (
               <div className="flex items-center gap-3 text-xs text-white/40">
-                <span className="font-bold text-white/60">{enrollSummary.dealCount} deals</span>
-                <span className="font-bold text-emerald-400">{fmtMoney(enrollSummary.totalDebtCents)}</span>
+                {session.plan === "Both" ? (
+                  <>
+                    <span className="flex items-center gap-1">
+                      <span className="text-[9px] font-extrabold uppercase bg-sky-500/15 text-sky-300 px-1.5 py-0.5 rounded-full">RMS</span>
+                      <span className="font-bold text-white/60">{enrollSummary.rmsDealCount} deals</span>
+                    </span>
+                    <span className="flex items-center gap-1">
+                      <span className="text-[9px] font-extrabold uppercase bg-violet-500/15 text-violet-300 px-1.5 py-0.5 rounded-full">Kuber</span>
+                      <span className="font-bold text-white/60">{enrollSummary.kuberDealCount} deals</span>
+                    </span>
+                    <span className="font-bold text-emerald-400">{fmtMoney(enrollSummary.totalDebtCents)} RMS debt</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="font-bold text-white/60">{enrollSummary.dealCount} deals</span>
+                    <span className="font-bold text-emerald-400">{fmtMoney(enrollSummary.totalDebtCents)}</span>
+                  </>
+                )}
               </div>
             )}
           </div>
 
           {/* Log enrollment form */}
           <form onSubmit={logEnrollment} className="flex flex-col gap-2">
+            {/* Plan toggle — only for "Both" users */}
+            {session.plan === "Both" && (
+              <div className="flex gap-1.5 p-1 bg-white/5 rounded-xl">
+                {(["RMS", "Kuber"] as const).map((p) => (
+                  <button key={p} type="button" onClick={() => setEnrollPlan(p)}
+                    className={`flex-1 py-2 rounded-lg text-xs font-bold transition ${
+                      enrollPlan === p
+                        ? p === "RMS" ? "bg-sky-600 text-white" : "bg-violet-600 text-white"
+                        : "text-white/35 hover:text-white/60"
+                    }`}>
+                    {p}
+                  </button>
+                ))}
+              </div>
+            )}
             <div className="flex gap-2">
               <div className="flex-1 relative">
                 <span className="absolute left-4 top-1/2 -translate-y-1/2 text-white/30 font-bold">$</span>
@@ -998,6 +1044,11 @@ function CounterApp({ session, onLogout }: { session: Session; onLogout: () => v
                     <span className="text-white/20 text-xs w-4 text-right">{i + 1}</span>
                     <DollarSign className="w-3.5 h-3.5 text-emerald-500/60" />
                     <span className="text-white/70 font-semibold text-sm">{fmtMoney(en.enrolledAmountCents)}</span>
+                    {session.plan === "Both" && (
+                      <span className={`text-[9px] font-extrabold uppercase tracking-widest px-1.5 py-0.5 rounded-full ${
+                        en.planAssigned === "Kuber" ? "bg-violet-500/15 text-violet-300" : "bg-sky-500/15 text-sky-300"
+                      }`}>{en.planAssigned}</span>
+                    )}
                   </div>
                   <div className="flex items-center gap-4">
                     <span className="text-white/25 text-xs">

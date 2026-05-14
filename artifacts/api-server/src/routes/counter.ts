@@ -233,41 +233,58 @@ router.get("/counter/users/:userId/enrollments", async (req, res) => {
       .then((r) => r[0] ?? null),
   ]);
 
-  const plan            = user?.plan ?? "RMS";
-  const totalDebtCents  = rows.reduce((s, r) => s + r.enrolledAmountCents, 0);
-  const f5              = final5DayCount(rows);
-  const calls           = todayStats?.callCount ?? 0;
-  const talk            = todayStats?.talkSeconds ?? 0;
-  const leadsAssigned   = leadsRow?.leadsAssigned ?? 0;
+  const plan          = (user?.plan ?? "RMS") as Plan;
+  const calls         = todayStats?.callCount ?? 0;
+  const talk          = todayStats?.talkSeconds ?? 0;
+  const leadsAssigned = leadsRow?.leadsAssigned ?? 0;
 
-  const rmsBonus   = (plan === "RMS"   || plan === "Both") ? calcRmsBonus(rows.length, totalDebtCents, f5, calls, talk)    : null;
-  const kuberBonus = (plan === "Kuber" || plan === "Both") ? calcKuberBonus(rows.length, leadsAssigned, f5, calls, talk) : null;
+  // For "Both" users split by planAssigned; single-plan users own all rows
+  const rmsRows   = plan === "Both" ? rows.filter((r) => r.planAssigned !== "Kuber")
+                  : plan === "RMS"  ? rows : [];
+  const kuberRows = plan === "Both" ? rows.filter((r) => r.planAssigned === "Kuber")
+                  : plan === "Kuber" ? rows : [];
+
+  const rmsDebtCents = rmsRows.reduce((s, r) => s + r.enrolledAmountCents, 0);
+  const rmsF5        = final5DayCount(rmsRows);
+  const kuberF5      = final5DayCount(kuberRows);
+
+  const rmsBonus   = (plan === "RMS"   || plan === "Both") ? calcRmsBonus(rmsRows.length, rmsDebtCents, rmsF5, calls, talk)        : null;
+  const kuberBonus = (plan === "Kuber" || plan === "Both") ? calcKuberBonus(kuberRows.length, leadsAssigned, kuberF5, calls, talk) : null;
 
   res.json({
     enrollments: rows,
-    totalDebtCents,
+    totalDebtCents: rmsDebtCents,
     dealCount: rows.length,
-    final5DayCount: f5,
+    rmsDealCount: rmsRows.length,
+    kuberDealCount: kuberRows.length,
+    final5DayCount: rmsF5,
     leadsAssigned,
     plan,
     rmsBonus,
     kuberBonus,
-    // convenience: primary bonus for display
     bonus: rmsBonus ?? kuberBonus,
   });
 });
 
 router.post("/counter/users/:userId/enrollments", async (req, res) => {
-  const { amountDollars, date } = req.body as { amountDollars?: number; date?: string };
+  const { amountDollars, date, planAssigned } = req.body as { amountDollars?: number; date?: string; planAssigned?: string };
   if (!amountDollars || amountDollars <= 0) {
     res.status(400).json({ error: "amountDollars must be a positive number" }); return;
   }
-  // date is "YYYY-MM-DD"; fall back to today
-  const dateStr = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : todayKey();
-  const month   = dateStr.slice(0, 7); // "YYYY-MM"
-  const enrolledAt = new Date(`${dateStr}T12:00:00`); // noon local avoids TZ drift
+  // Resolve user plan to determine allowed planAssigned values
+  const userRow = await db.select({ plan: counterUsersTable.plan }).from(counterUsersTable)
+    .where(eq(counterUsersTable.id, req.params.userId)).then((r) => r[0] ?? null);
+  const userPlan = (userRow?.plan ?? "RMS") as Plan;
+  // "Both" users may pass planAssigned ("RMS" or "Kuber"); single-plan users always use their own plan
+  const assignedPlan: "RMS" | "Kuber" =
+    userPlan === "Both"  ? (planAssigned === "Kuber" ? "Kuber" : "RMS")
+    : userPlan === "Kuber" ? "Kuber" : "RMS";
+
+  const dateStr    = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : todayKey();
+  const month      = dateStr.slice(0, 7);
+  const enrolledAt = new Date(`${dateStr}T12:00:00`);
   const [row] = await db.insert(counterEnrollmentsTable)
-    .values({ userId: req.params.userId, enrolledAmountCents: Math.round(amountDollars * 100), month, enrolledAt })
+    .values({ userId: req.params.userId, enrolledAmountCents: Math.round(amountDollars * 100), month, planAssigned: assignedPlan, enrolledAt })
     .returning();
   res.status(201).json(row);
 });
@@ -299,14 +316,22 @@ router.get("/counter/leaderboard", async (req, res) => {
         .then((r) => r[0] ?? null),
     ]);
 
-    const totalDebtCents = enrollments.reduce((s, e) => s + e.enrolledAmountCents, 0);
-    const f5             = final5DayCount(enrollments);
-    const calls          = todayStats?.callCount ?? 0;
-    const talk           = todayStats?.talkSeconds ?? 0;
-    const leadsAssigned  = leadsRow?.leadsAssigned ?? 0;
+    const plan          = user.plan as Plan;
+    const calls         = todayStats?.callCount ?? 0;
+    const talk          = todayStats?.talkSeconds ?? 0;
+    const leadsAssigned = leadsRow?.leadsAssigned ?? 0;
 
-    const rmsBonus   = (user.plan === "RMS"   || user.plan === "Both") ? calcRmsBonus(enrollments.length, totalDebtCents, f5, calls, talk)    : null;
-    const kuberBonus = (user.plan === "Kuber" || user.plan === "Both") ? calcKuberBonus(enrollments.length, leadsAssigned, f5, calls, talk) : null;
+    const rmsEnrollments   = plan === "Both" ? enrollments.filter((e) => e.planAssigned !== "Kuber")
+                           : plan === "RMS"  ? enrollments : [];
+    const kuberEnrollments = plan === "Both" ? enrollments.filter((e) => e.planAssigned === "Kuber")
+                           : plan === "Kuber" ? enrollments : [];
+
+    const totalDebtCents = rmsEnrollments.reduce((s, e) => s + e.enrolledAmountCents, 0);
+    const rmsF5          = final5DayCount(rmsEnrollments);
+    const kuberF5        = final5DayCount(kuberEnrollments);
+
+    const rmsBonus   = (plan === "RMS"   || plan === "Both") ? calcRmsBonus(rmsEnrollments.length, totalDebtCents, rmsF5, calls, talk)        : null;
+    const kuberBonus = (plan === "Kuber" || plan === "Both") ? calcKuberBonus(kuberEnrollments.length, leadsAssigned, kuberF5, calls, talk) : null;
     const primary    = rmsBonus ?? kuberBonus!;
 
     return {
