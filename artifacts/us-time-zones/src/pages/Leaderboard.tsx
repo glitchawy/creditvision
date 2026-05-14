@@ -19,6 +19,8 @@ interface LeaderboardEntry {
   monthEnrolledDebtCents: number;
   estimatedBonus: number;
   bonusEligible: boolean;
+  monthlyMet: boolean;
+  todayActivityMet: boolean;
 }
 
 type MonthlySortKey = "username" | "monthDealCount" | "monthEnrolledDebtCents" | "estimatedBonus";
@@ -198,8 +200,17 @@ export default function Leaderboard() {
                         Bonus Eligible ✓
                       </div>
                     ) : (
-                      <div className="text-[10px] text-white/20 bg-white/4 border border-white/6 px-3 py-1.5 rounded-xl text-center">
-                        Not yet eligible
+                      <div className="flex flex-col gap-1">
+                        {!entry.monthlyMet && (
+                          <div className="text-[10px] text-white/35 bg-white/4 border border-white/8 px-2 py-1 rounded-lg text-center">
+                            Monthly min not met
+                          </div>
+                        )}
+                        {!entry.todayActivityMet && (
+                          <div className="text-[10px] font-semibold text-amber-400/80 bg-amber-500/8 border border-amber-500/20 px-2 py-1 rounded-lg text-center">
+                            Daily KPIs pending
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
@@ -261,9 +272,14 @@ export default function Leaderboard() {
                           <span className="font-bold text-yellow-400 tabular-nums">${entry.estimatedBonus.toLocaleString()}</span>
                         </td>
                         <td className="px-4 py-3">
-                          {entry.bonusEligible
-                            ? <CheckCircle className="w-4 h-4 text-green-400" />
-                            : <XCircle className="w-4 h-4 text-white/15" />}
+                          {entry.bonusEligible ? (
+                            <CheckCircle className="w-4 h-4 text-green-400" />
+                          ) : (
+                            <div className="flex flex-col gap-1 leading-tight">
+                              {!entry.monthlyMet && <span className="text-[9px] text-white/30 whitespace-nowrap">Monthly ✗</span>}
+                              {!entry.todayActivityMet && <span className="text-[9px] text-amber-400/70 whitespace-nowrap">Daily KPIs ✗</span>}
+                            </div>
+                          )}
                         </td>
                       </tr>
                     );

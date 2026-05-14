@@ -29,7 +29,16 @@ async function verifyPassword(p: string, stored: string): Promise<boolean> {
 function todayKey(): string { return new Date().toLocaleDateString("en-CA"); }
 function monthKey(): string { return todayKey().slice(0, 7); }
 
-function calcBonus(dealCount: number, totalDebtCents: number, final5Count: number) {
+const DAILY_CALL_MIN = 100;
+const DAILY_TALK_MIN = 9000; // 2.5 hours in seconds
+
+function calcBonus(
+  dealCount: number,
+  totalDebtCents: number,
+  final5Count: number,
+  todayCallCount: number,
+  todayTalkSeconds: number,
+) {
   const totalDebt = totalDebtCents / 100;
   const enrolledDollarBonus = Math.floor(totalDebt / 25000) * 50;
   const perDealBonus = dealCount * 35;
@@ -42,8 +51,16 @@ function calcBonus(dealCount: number, totalDebtCents: number, final5Count: numbe
   if (final5Count >= 3) pushBonus = 200;
   else if (final5Count >= 2) pushBonus = 100;
   const total = enrolledDollarBonus + perDealBonus + dealCountBonus + pushBonus;
-  const eligible = totalDebt >= 25000 && dealCount >= 2;
-  return { enrolledDollarBonus, perDealBonus, dealCountBonus, pushBonus, total, eligible };
+
+  // All three gates must pass for bonus eligibility:
+  // 1. Monthly: minimum $25k enrolled debt
+  // 2. Monthly: minimum 2 deals
+  // 3. Daily: 100+ calls AND 2.5h+ talk time today
+  const monthlyMet      = totalDebt >= 25000 && dealCount >= 2;
+  const todayActivityMet = todayCallCount >= DAILY_CALL_MIN && todayTalkSeconds >= DAILY_TALK_MIN;
+  const eligible        = monthlyMet && todayActivityMet;
+
+  return { enrolledDollarBonus, perDealBonus, dealCountBonus, pushBonus, total, eligible, monthlyMet, todayActivityMet };
 }
 
 function final5DayCount(enrollments: { enrolledAt: Date | string }[]): number {
@@ -117,15 +134,22 @@ router.get("/counter/users/:userId/history", async (req, res) => {
 /* ─── Enrollments ────────────────────────────────────────────── */
 router.get("/counter/users/:userId/enrollments", async (req, res) => {
   const month = (req.query.month as string) || monthKey();
-  const rows = await db.select().from(counterEnrollmentsTable)
-    .where(and(
-      eq(counterEnrollmentsTable.userId, req.params.userId),
-      eq(counterEnrollmentsTable.month, month),
-    ))
-    .orderBy(desc(counterEnrollmentsTable.enrolledAt));
+  const [rows, todayStats] = await Promise.all([
+    db.select().from(counterEnrollmentsTable)
+      .where(and(
+        eq(counterEnrollmentsTable.userId, req.params.userId),
+        eq(counterEnrollmentsTable.month, month),
+      ))
+      .orderBy(desc(counterEnrollmentsTable.enrolledAt)),
+    db.select().from(counterDailyStatsTable)
+      .where(and(
+        eq(counterDailyStatsTable.userId, req.params.userId),
+        eq(counterDailyStatsTable.date, todayKey()),
+      )).then((r) => r[0] ?? null),
+  ]);
   const totalDebtCents = rows.reduce((s, r) => s + r.enrolledAmountCents, 0);
   const f5 = final5DayCount(rows);
-  const bonus = calcBonus(rows.length, totalDebtCents, f5);
+  const bonus = calcBonus(rows.length, totalDebtCents, f5, todayStats?.callCount ?? 0, todayStats?.talkSeconds ?? 0);
   res.json({ enrollments: rows, totalDebtCents, dealCount: rows.length, final5DayCount: f5, bonus });
 });
 
@@ -165,7 +189,7 @@ router.get("/counter/leaderboard", async (req, res) => {
 
     const totalDebtCents = enrollments.reduce((s, e) => s + e.enrolledAmountCents, 0);
     const f5 = final5DayCount(enrollments);
-    const bonus = calcBonus(enrollments.length, totalDebtCents, f5);
+    const bonus = calcBonus(enrollments.length, totalDebtCents, f5, todayStats?.callCount ?? 0, todayStats?.talkSeconds ?? 0);
 
     return {
       userId: user.id,
@@ -176,6 +200,8 @@ router.get("/counter/leaderboard", async (req, res) => {
       monthEnrolledDebtCents: totalDebtCents,
       estimatedBonus: bonus.total,
       bonusEligible: bonus.eligible,
+      monthlyMet: bonus.monthlyMet,
+      todayActivityMet: bonus.todayActivityMet,
     };
   }));
 

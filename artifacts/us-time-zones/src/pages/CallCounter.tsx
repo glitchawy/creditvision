@@ -25,7 +25,8 @@ interface EnrollmentSummary {
   final5DayCount: number;
   bonus: {
     enrolledDollarBonus: number; perDealBonus: number;
-    dealCountBonus: number; pushBonus: number; total: number; eligible: boolean;
+    dealCountBonus: number; pushBonus: number; total: number;
+    eligible: boolean; monthlyMet: boolean; todayActivityMet: boolean;
   };
 }
 
@@ -107,15 +108,43 @@ function BonusCard({ summary }: { summary: EnrollmentSummary }) {
         </div>
       </div>
 
-      {/* Eligibility checklist */}
-      <div className="flex gap-4 text-xs">
-        <div className={`flex items-center gap-1.5 font-semibold ${totalDebtCents >= 2500000 ? "text-green-400" : "text-white/30"}`}>
-          {totalDebtCents >= 2500000 ? <CheckCircle className="w-3.5 h-3.5" /> : <AlertCircle className="w-3.5 h-3.5" />}
-          $25k enrolled debt
+      {/* Eligibility checklist — two separate gates */}
+      <div className="flex flex-col gap-2">
+        {/* Gate 1: Monthly minimums */}
+        <div className={`flex flex-col gap-1.5 rounded-xl px-3 py-2.5 border text-xs ${bonus.monthlyMet ? "bg-green-900/15 border-green-500/20" : "bg-white/4 border-white/8"}`}>
+          <div className={`font-bold text-[10px] uppercase tracking-wider ${bonus.monthlyMet ? "text-green-400/70" : "text-white/30"}`}>
+            Monthly Minimums
+          </div>
+          <div className="flex gap-4">
+            <div className={`flex items-center gap-1.5 font-semibold ${totalDebtCents >= 2500000 ? "text-green-400" : "text-white/40"}`}>
+              {totalDebtCents >= 2500000 ? <CheckCircle className="w-3.5 h-3.5" /> : <AlertCircle className="w-3.5 h-3.5" />}
+              $25k enrolled debt
+            </div>
+            <div className={`flex items-center gap-1.5 font-semibold ${dealCount >= 2 ? "text-green-400" : "text-white/40"}`}>
+              {dealCount >= 2 ? <CheckCircle className="w-3.5 h-3.5" /> : <AlertCircle className="w-3.5 h-3.5" />}
+              2 deals minimum
+            </div>
+          </div>
         </div>
-        <div className={`flex items-center gap-1.5 font-semibold ${dealCount >= 2 ? "text-green-400" : "text-white/30"}`}>
-          {dealCount >= 2 ? <CheckCircle className="w-3.5 h-3.5" /> : <AlertCircle className="w-3.5 h-3.5" />}
-          2 deals minimum
+        {/* Gate 2: Daily activity — must be met TODAY */}
+        <div className={`flex flex-col gap-1.5 rounded-xl px-3 py-2.5 border text-xs ${bonus.todayActivityMet ? "bg-green-900/15 border-green-500/20" : "bg-amber-900/10 border-amber-500/20"}`}>
+          <div className={`font-bold text-[10px] uppercase tracking-wider flex items-center gap-1.5 ${bonus.todayActivityMet ? "text-green-400/70" : "text-amber-400/70"}`}>
+            {!bonus.todayActivityMet && <AlertCircle className="w-3 h-3" />}
+            Daily KPIs — Required Every Day
+          </div>
+          <div className="flex gap-4">
+            <div className={`flex items-center gap-1.5 font-semibold ${bonus.todayActivityMet ? "text-green-400" : "text-amber-300/80"}`}>
+              <Phone className="w-3.5 h-3.5" /> 100 calls/day
+            </div>
+            <div className={`flex items-center gap-1.5 font-semibold ${bonus.todayActivityMet ? "text-green-400" : "text-amber-300/80"}`}>
+              <Clock className="w-3.5 h-3.5" /> 2.5h talk time
+            </div>
+          </div>
+          {!bonus.todayActivityMet && (
+            <div className="text-amber-400/60 text-[10px] mt-0.5">
+              Missing today's daily targets suspends bonus eligibility until targets are met.
+            </div>
+          )}
         </div>
       </div>
 
