@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import {
   Phone, Plus, Clock, Target, Trash2, TrendingUp,
   LogIn, UserPlus, LogOut, History, ChevronDown, ChevronUp,
-  DollarSign, Trophy, CheckCircle, XCircle, AlertCircle,
+  DollarSign, Trophy, CheckCircle, XCircle, AlertCircle, ListChecks,
 } from "lucide-react";
 
 /* ─── Constants ─────────────────────────────────────────────── */
@@ -222,6 +222,171 @@ function AuthForm({ onAuth }: { onAuth: (s: Session) => void }) {
   );
 }
 
+/* ─── Goal sidebar helpers ───────────────────────────────────── */
+function GoalItem({ done, label, detail, urgent = false }: {
+  done: boolean; label: string; detail: string | null; urgent?: boolean;
+}) {
+  return (
+    <div className={`flex items-start gap-3 rounded-xl px-3 py-2.5 border transition ${
+      done ? "bg-green-900/20 border-green-500/20" : urgent ? "bg-amber-900/10 border-amber-500/15" : "bg-[#0a1628] border-white/5"
+    }`}>
+      <div className={`mt-0.5 flex-shrink-0 w-4 h-4 rounded-full flex items-center justify-center text-[9px] font-bold ${
+        done ? "bg-green-500 text-white" : urgent ? "bg-amber-500/20 border border-amber-500/40 text-amber-400" : "border border-white/20 text-white/20"
+      }`}>
+        {done ? "✓" : "!"}
+      </div>
+      <div className="flex-1 min-w-0">
+        <div className={`text-sm font-semibold leading-tight ${done ? "text-green-400" : "text-white/70"}`}>{label}</div>
+        {!done && detail && <div className="text-white/35 text-xs mt-0.5">{detail}</div>}
+      </div>
+    </div>
+  );
+}
+
+function GoalPanel({ today, enrollSummary }: { today: TodayStats; enrollSummary: EnrollmentSummary | null }) {
+  const callsDone  = today.callCount >= TARGET_CALLS;
+  const talkDone   = today.talkSeconds >= TARGET_SECONDS;
+  const dealCount  = enrollSummary?.dealCount ?? 0;
+  const totalDebt  = enrollSummary?.totalDebtCents ?? 0;
+  const debtDone   = totalDebt >= 2_500_000;
+  const dealMin    = dealCount >= 2;
+  const f5         = enrollSummary?.final5DayCount ?? 0;
+
+  const goals = [
+    { done: callsDone, label: "100 outbound calls", detail: `${TARGET_CALLS - today.callCount} more calls needed`, urgent: true },
+    { done: talkDone,  label: "2h 30m talk time",   detail: `${fmtDuration(TARGET_SECONDS - today.talkSeconds)} still needed`, urgent: true },
+    { done: debtDone,  label: "$25,000 enrolled debt", detail: `${fmtMoney(2_500_000 - totalDebt)} more to hit minimum`, urgent: false },
+    { done: dealMin,   label: "2 deals (min eligibility)", detail: `${2 - dealCount} more deal${2 - dealCount !== 1 ? "s" : ""} needed`, urgent: false },
+  ];
+
+  const doneCount = goals.filter((g) => g.done).length;
+  const allDone   = doneCount === goals.length;
+
+  const DEAL_TIERS = [3, 5, 7, 9] as const;
+  const nextTier   = DEAL_TIERS.find((t) => dealCount < t) ?? null;
+  const TIER_BONUS: Record<number, number> = { 3: 100, 5: 200, 7: 350, 9: 500 };
+
+  const nextDebtMilestone = (Math.floor(totalDebt / 2_500_000) + 1) * 2_500_000;
+  const debtIntoSlot = totalDebt % 2_500_000;
+
+  return (
+    <div className="bg-[#0d1b30] border border-white/8 rounded-2xl p-5 flex flex-col gap-5">
+      {/* Header */}
+      <div className="flex items-center justify-between">
+        <div className="text-xs font-bold text-white/40 uppercase tracking-widest flex items-center gap-2">
+          <ListChecks className="w-3.5 h-3.5" /> Goal Tracker
+        </div>
+        <div className={`text-xs font-bold px-2.5 py-1 rounded-full ${allDone ? "bg-green-500/15 text-green-400" : "bg-white/8 text-white/40"}`}>
+          {doneCount}/{goals.length}
+        </div>
+      </div>
+
+      {/* Status banner */}
+      {allDone ? (
+        <div className="bg-green-900/30 border border-green-500/30 rounded-xl px-4 py-3 text-center">
+          <div className="text-green-400 font-bold text-sm">🎉 All goals complete!</div>
+          <div className="text-green-400/60 text-xs mt-0.5">You're fully bonus eligible today</div>
+        </div>
+      ) : (
+        <div className="bg-white/4 rounded-xl px-4 py-2.5">
+          <div className="text-white/45 text-xs font-semibold">
+            {goals.length - doneCount} goal{goals.length - doneCount !== 1 ? "s" : ""} still needed for bonus eligibility
+          </div>
+        </div>
+      )}
+
+      {/* Daily activity */}
+      <div>
+        <div className="text-[10px] font-bold text-white/25 uppercase tracking-widest mb-2.5 flex items-center gap-1.5">
+          <Phone className="w-3 h-3" /> Daily Activity
+        </div>
+        <div className="flex flex-col gap-2">
+          {goals.slice(0, 2).map((g) => <GoalItem key={g.label} {...g} />)}
+        </div>
+      </div>
+
+      {/* Monthly eligibility */}
+      <div>
+        <div className="text-[10px] font-bold text-white/25 uppercase tracking-widest mb-2.5 flex items-center gap-1.5">
+          <DollarSign className="w-3 h-3" /> Monthly Eligibility
+        </div>
+        <div className="flex flex-col gap-2">
+          {goals.slice(2).map((g) => <GoalItem key={g.label} {...g} />)}
+        </div>
+      </div>
+
+      {/* Bonus milestones */}
+      <div>
+        <div className="text-[10px] font-bold text-white/25 uppercase tracking-widest mb-2.5 flex items-center gap-1.5">
+          <Trophy className="w-3 h-3 text-yellow-400/60" /> Bonus Milestones
+        </div>
+        <div className="flex flex-col gap-2">
+
+          {/* Deal count progress */}
+          <div className="bg-[#0a1628] border border-white/5 rounded-xl px-4 py-3">
+            <div className="flex items-center justify-between mb-1.5">
+              <span className="text-white/55 text-xs font-semibold">Deal count bonus</span>
+              {nextTier ? (
+                <span className="text-xs text-white/30">{dealCount}/{nextTier}</span>
+              ) : (
+                <span className="text-xs text-yellow-400 font-bold">Max! +$500</span>
+              )}
+            </div>
+            {nextTier && (
+              <>
+                <div className="h-1.5 bg-white/6 rounded-full overflow-hidden mb-1.5">
+                  <div className="h-full bg-sky-500 rounded-full transition-all duration-500"
+                    style={{ width: `${(dealCount / nextTier) * 100}%` }} />
+                </div>
+                <div className="text-white/30 text-xs">
+                  {nextTier - dealCount} more deal{nextTier - dealCount !== 1 ? "s" : ""} → unlock +${TIER_BONUS[nextTier]}
+                </div>
+              </>
+            )}
+            <div className="flex gap-1 mt-2">
+              {DEAL_TIERS.map((t) => (
+                <div key={t} className={`flex-1 h-1 rounded-full ${dealCount >= t ? "bg-yellow-400" : "bg-white/8"}`} />
+              ))}
+            </div>
+          </div>
+
+          {/* Enrolled debt progress to next $25k */}
+          <div className="bg-[#0a1628] border border-white/5 rounded-xl px-4 py-3">
+            <div className="flex items-center justify-between mb-1.5">
+              <span className="text-white/55 text-xs font-semibold">Next +$50 bonus</span>
+              <span className="text-emerald-400 text-xs font-bold">{fmtMoney(totalDebt)}</span>
+            </div>
+            <div className="h-1.5 bg-white/6 rounded-full overflow-hidden mb-1.5">
+              <div className="h-full bg-emerald-500 rounded-full transition-all duration-500"
+                style={{ width: `${(debtIntoSlot / 2_500_000) * 100}%` }} />
+            </div>
+            <div className="text-white/30 text-xs">
+              {fmtMoney(nextDebtMilestone - totalDebt)} more to earn next +$50
+            </div>
+          </div>
+
+          {/* Final 5-day push */}
+          <div className={`border rounded-xl px-4 py-3 ${f5 >= 3 ? "bg-yellow-900/20 border-yellow-500/30" : f5 >= 2 ? "bg-amber-900/15 border-amber-500/25" : "bg-[#0a1628] border-white/5"}`}>
+            <div className="flex items-center justify-between mb-1">
+              <span className="text-white/55 text-xs font-semibold">Final 5-Day Push</span>
+              <span className={`text-xs font-bold ${f5 >= 3 ? "text-yellow-400" : f5 >= 2 ? "text-amber-400" : "text-white/25"}`}>
+                {f5}/3
+              </span>
+            </div>
+            <div className="text-white/35 text-xs leading-relaxed">
+              {f5 >= 3 ? "🎉 +$200 bonus earned!"
+                : f5 >= 2 ? "✓ +$100 earned · 1 more = +$200"
+                : f5 === 1 ? "1 enrollment · 1 more = +$100"
+                : "2+ in last 5 days of month = $100\n3+ = $200"}
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /* ─── Main counter app ───────────────────────────────────────── */
 function CounterApp({ session, onLogout }: { session: Session; onLogout: () => void }) {
   const [today, setToday] = useState<TodayStats>({ callCount: 0, talkSeconds: 0 });
@@ -315,9 +480,9 @@ function CounterApp({ session, onLogout }: { session: Session; onLogout: () => v
 
   return (
     <div className="min-h-screen bg-[#070e1a] text-white px-4 pb-16 pt-6">
-      <div className="max-w-2xl mx-auto flex flex-col gap-8">
+      <div className="max-w-6xl mx-auto flex flex-col gap-6">
 
-        {/* Header */}
+        {/* Header — full width */}
         <div className="flex items-center justify-between">
           <div>
             <h1 className="text-2xl font-extrabold tracking-tight">
@@ -332,6 +497,10 @@ function CounterApp({ session, onLogout }: { session: Session; onLogout: () => v
             <LogOut className="w-3.5 h-3.5" /> Sign out
           </button>
         </div>
+
+        {/* Two-column: main content + sticky goal sidebar */}
+        <div className="grid grid-cols-1 xl:grid-cols-[1fr_300px] gap-6 items-start">
+        <div className="flex flex-col gap-8">
 
         {/* ── Section 1: Call & Talk time side-by-side ─────────── */}
         <div className="grid grid-cols-2 gap-4">
@@ -531,6 +700,14 @@ function CounterApp({ session, onLogout }: { session: Session; onLogout: () => v
           </section>
         )}
 
+        </div>{/* end main column */}
+
+        {/* ── Sticky goal sidebar ───────────────────────────────── */}
+        <div className="sticky top-20">
+          <GoalPanel today={today} enrollSummary={enrollSummary} />
+        </div>
+
+        </div>{/* end two-column grid */}
       </div>
     </div>
   );
