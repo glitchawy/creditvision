@@ -396,38 +396,6 @@ export default function Leaderboard() {
             </div>
           </section>
 
-          {/* ── Bonus Structure Reference ──────────────────────────── */}
-          <section className="bg-[#0d1b30] border border-white/6 rounded-2xl p-5">
-            <div className="text-xs font-bold text-white/40 uppercase tracking-widest mb-4 flex items-center gap-2">
-              <Trophy className="w-3.5 h-3.5 text-yellow-400" /> Monthly Bonus Structure
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 text-sm">
-              <div className="flex flex-col gap-2">
-                <div className="text-white/45 text-xs font-bold uppercase tracking-wider">Per Deal</div>
-                <div className="text-white/65">$35 × every verified enrollment</div>
-                <div className="text-white/65">$50 × every $25,000 enrolled debt</div>
-              </div>
-              <div className="flex flex-col gap-2">
-                <div className="text-white/45 text-xs font-bold uppercase tracking-wider">Deal Count Bonus</div>
-                {[["3 deals", "$100"], ["5 deals", "$200"], ["7 deals", "$350"], ["9+ deals", "$500"]].map(([k, v]) => (
-                  <div key={k} className="flex justify-between text-white/55">
-                    <span>{k}</span><span className="font-bold text-yellow-400">{v}</span>
-                  </div>
-                ))}
-              </div>
-              <div className="flex flex-col gap-2">
-                <div className="text-white/45 text-xs font-bold uppercase tracking-wider">Final 5-Day Push</div>
-                <div className="flex justify-between text-white/55"><span>2+ enrollments in last 5 days</span><span className="font-bold text-yellow-400">$100</span></div>
-                <div className="flex justify-between text-white/55"><span>3+ enrollments in last 5 days</span><span className="font-bold text-yellow-400">$200</span></div>
-              </div>
-              <div className="flex flex-col gap-2">
-                <div className="text-white/45 text-xs font-bold uppercase tracking-wider">Eligibility Requirements</div>
-                <div className="text-white/55">Minimum $25,000 enrolled debt</div>
-                <div className="text-white/55">Minimum 2 completed enrollments</div>
-                <div className="text-white/55">100 calls/day · 2.5h talk time/day</div>
-              </div>
-            </div>
-          </section>
 
         </>)}
       </div>
