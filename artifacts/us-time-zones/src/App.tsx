@@ -5,15 +5,17 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/not-found";
 import Home from "@/pages/Home";
 import CallQueue from "@/pages/CallQueue";
-import { Clock, PhoneCall } from "lucide-react";
+import CallCounter from "@/pages/CallCounter";
+import { Clock, PhoneCall, BarChart2 } from "lucide-react";
 
 const queryClient = new QueryClient();
 
 function TabNav() {
   const [location, navigate] = useLocation();
   const tabs = [
-    { path: "/",      label: "Time Zones", icon: Clock },
-    { path: "/queue", label: "Call Queue",  icon: PhoneCall },
+    { path: "/",        label: "Time Zones",   icon: Clock },
+    { path: "/queue",   label: "Call Queue",   icon: PhoneCall },
+    { path: "/counter", label: "Call Counter", icon: BarChart2 },
   ];
   return (
     <div className="sticky top-0 z-50 bg-[#070e1a]/95 backdrop-blur border-b border-white/8">
@@ -47,6 +49,7 @@ function Router() {
       <Switch>
         <Route path="/" component={Home} />
         <Route path="/queue" component={CallQueue} />
+        <Route path="/counter" component={CallCounter} />
         <Route component={NotFound} />
       </Switch>
     </>
