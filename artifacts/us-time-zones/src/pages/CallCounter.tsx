@@ -575,6 +575,7 @@ function CounterApp({ session, onLogout }: { session: Session; onLogout: () => v
   const [showHistory, setShowHistory] = useState(false);
   const [enrollSummary, setEnrollSummary] = useState<EnrollmentSummary | null>(null);
   const [amountInput, setAmountInput] = useState("");
+  const [enrollDate, setEnrollDate] = useState(() => new Date().toLocaleDateString("en-CA")); // YYYY-MM-DD
   const [enrollError, setEnrollError] = useState("");
   const [hours, setHours] = useState("0"), [minutes, setMinutes] = useState("0"), [seconds, setSeconds] = useState("0");
   const [shake, setShake] = useState(false);
@@ -643,7 +644,7 @@ function CounterApp({ session, onLogout }: { session: Session; onLogout: () => v
     if (!amount || amount <= 0) { setEnrollError("Enter a valid dollar amount"); return; }
     setEnrollError("");
     try {
-      await apiPost(`/counter/users/${session.id}/enrollments`, { amountDollars: amount });
+      await apiPost(`/counter/users/${session.id}/enrollments`, { amountDollars: amount, date: enrollDate });
       setAmountInput("");
       loadEnrollments();
     } catch (err: unknown) {
@@ -813,21 +814,29 @@ function CounterApp({ session, onLogout }: { session: Session; onLogout: () => v
           </div>
 
           {/* Log enrollment form */}
-          <form onSubmit={logEnrollment} className="flex gap-2">
-            <div className="flex-1 relative">
-              <span className="absolute left-4 top-1/2 -translate-y-1/2 text-white/30 font-bold">$</span>
+          <form onSubmit={logEnrollment} className="flex flex-col gap-2">
+            <div className="flex gap-2">
+              <div className="flex-1 relative">
+                <span className="absolute left-4 top-1/2 -translate-y-1/2 text-white/30 font-bold">$</span>
+                <input
+                  className="w-full bg-[#0f1f38] border border-white/15 rounded-xl pl-8 pr-4 py-3 text-white placeholder-white/20 focus:outline-none focus:border-emerald-500 transition font-semibold"
+                  placeholder="Enrolled debt amount"
+                  value={amountInput}
+                  onChange={(e) => setAmountInput(e.target.value)}
+                  type="text" inputMode="decimal"
+                />
+              </div>
               <input
-                className="w-full bg-[#0f1f38] border border-white/15 rounded-xl pl-8 pr-4 py-3 text-white placeholder-white/20 focus:outline-none focus:border-emerald-500 transition font-semibold"
-                placeholder="Enrolled debt amount"
-                value={amountInput}
-                onChange={(e) => setAmountInput(e.target.value)}
-                type="text" inputMode="decimal"
+                type="date"
+                value={enrollDate}
+                onChange={(e) => setEnrollDate(e.target.value)}
+                className="bg-[#0f1f38] border border-white/15 rounded-xl px-3 py-3 text-white/70 focus:outline-none focus:border-emerald-500 transition text-sm font-semibold [color-scheme:dark]"
               />
+              <button type="submit" disabled={!amountInput.trim()}
+                className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-bold px-5 py-3 rounded-xl transition flex items-center gap-2 whitespace-nowrap">
+                <Plus className="w-4 h-4" /> Log Deal
+              </button>
             </div>
-            <button type="submit" disabled={!amountInput.trim()}
-              className="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-bold px-5 py-3 rounded-xl transition flex items-center gap-2 whitespace-nowrap">
-              <Plus className="w-4 h-4" /> Log Deal
-            </button>
           </form>
           {enrollError && <div className="text-red-400 text-xs">{enrollError}</div>}
 

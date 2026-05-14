@@ -258,13 +258,16 @@ router.get("/counter/users/:userId/enrollments", async (req, res) => {
 });
 
 router.post("/counter/users/:userId/enrollments", async (req, res) => {
-  const { amountDollars } = req.body as { amountDollars?: number };
+  const { amountDollars, date } = req.body as { amountDollars?: number; date?: string };
   if (!amountDollars || amountDollars <= 0) {
     res.status(400).json({ error: "amountDollars must be a positive number" }); return;
   }
-  const month = monthKey();
+  // date is "YYYY-MM-DD"; fall back to today
+  const dateStr = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : todayKey();
+  const month   = dateStr.slice(0, 7); // "YYYY-MM"
+  const enrolledAt = new Date(`${dateStr}T12:00:00`); // noon local avoids TZ drift
   const [row] = await db.insert(counterEnrollmentsTable)
-    .values({ userId: req.params.userId, enrolledAmountCents: Math.round(amountDollars * 100), month })
+    .values({ userId: req.params.userId, enrolledAmountCents: Math.round(amountDollars * 100), month, enrolledAt })
     .returning();
   res.status(201).json(row);
 });
