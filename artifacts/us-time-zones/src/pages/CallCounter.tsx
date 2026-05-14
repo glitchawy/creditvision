@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import {
   Phone, Plus, Clock, Target, Trash2, TrendingUp,
   LogIn, UserPlus, LogOut, History, ChevronDown, ChevronUp,
-  DollarSign, Trophy, CheckCircle, XCircle, AlertCircle, ListChecks,
+  DollarSign, Trophy, CheckCircle, XCircle, AlertCircle, ListChecks, Settings, X,
 } from "lucide-react";
 
 /* ─── Constants ─────────────────────────────────────────────── */
@@ -705,7 +705,7 @@ function GoalPanel({ today, enrollSummary, session }: { today: TodayStats; enrol
 }
 
 /* ─── Main counter app ───────────────────────────────────────── */
-function CounterApp({ session, onLogout }: { session: Session; onLogout: () => void }) {
+function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; onLogout: () => void; onSessionUpdate: (s: Session) => void }) {
   const [today, setToday] = useState<TodayStats>({ callCount: 0, talkSeconds: 0 });
   const [entries, setEntries] = useState<TalkEntry[]>([]);
   const [history, setHistory] = useState<DayRecord[]>([]);
@@ -720,7 +720,14 @@ function CounterApp({ session, onLogout }: { session: Session; onLogout: () => v
   const [syncing, setSyncing] = useState(false);
   const [leadsInput, setLeadsInput] = useState("");
   const [leadsSaving, setLeadsSaving] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [editNewUser, setEditNewUser] = useState("");
+  const [editNewPass, setEditNewPass] = useState("");
+  const [editCurPass, setEditCurPass] = useState("");
+  const [editError, setEditError] = useState("");
+  const [editSaving, setEditSaving] = useState(false);
   const syncTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const todayRef  = useRef<TodayStats>({ callCount: 0, talkSeconds: 0 });
 
   const isKuber = session.plan === "Kuber" || session.plan === "Both";
 
@@ -734,13 +741,28 @@ function CounterApp({ session, onLogout }: { session: Session; onLogout: () => v
     loadEnrollments();
   }, [session.id, loadEnrollments]);
 
+  useEffect(() => { todayRef.current = today; }, [today]);
+
+  useEffect(() => {
+    const handle = () => {
+      const { callCount, talkSeconds } = todayRef.current;
+      fetch(`/api/counter/users/${session.id}/today`, {
+        method: "PUT", keepalive: true,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ callCount, talkSeconds }),
+      });
+    };
+    window.addEventListener("beforeunload", handle);
+    return () => window.removeEventListener("beforeunload", handle);
+  }, [session.id]);
+
   const syncToServer = useCallback((callCount: number, talkSeconds: number) => {
     if (syncTimer.current) clearTimeout(syncTimer.current);
     setSyncing(true);
     syncTimer.current = setTimeout(async () => {
       try { await apiPut(`/counter/users/${session.id}/today`, { callCount, talkSeconds }); }
       finally { setSyncing(false); }
-    }, 800);
+    }, 300);
   }, [session.id]);
 
   function updateCalls(delta: number) {
@@ -758,20 +780,22 @@ function CounterApp({ session, onLogout }: { session: Session; onLogout: () => v
     const secs = h * 3600 + m * 60 + s;
     if (!secs) return;
     const entry: TalkEntry = { id: crypto.randomUUID(), seconds: secs, loggedAt: new Date().toISOString() };
-    setEntries((prev) => {
-      const next = [...prev, entry];
-      const total = next.reduce((a, e) => a + e.seconds, 0);
-      setToday((t) => { syncToServer(t.callCount, total); return { ...t, talkSeconds: total }; });
+    setEntries((prev) => [...prev, entry]);
+    setToday((t) => {
+      const next = { ...t, talkSeconds: t.talkSeconds + secs };
+      syncToServer(next.callCount, next.talkSeconds);
       return next;
     });
     setHours("0"); setMinutes("0"); setSeconds("0");
   }
 
   function removeEntry(id: string) {
-    setEntries((prev) => {
-      const next = prev.filter((e) => e.id !== id);
-      const total = next.reduce((a, e) => a + e.seconds, 0);
-      setToday((t) => { syncToServer(t.callCount, total); return { ...t, talkSeconds: total }; });
+    const entry = entries.find((e) => e.id === id);
+    if (!entry) return;
+    setEntries((prev) => prev.filter((e) => e.id !== id));
+    setToday((t) => {
+      const next = { ...t, talkSeconds: Math.max(0, t.talkSeconds - entry.seconds) };
+      syncToServer(next.callCount, next.talkSeconds);
       return next;
     });
   }
@@ -838,10 +862,76 @@ function CounterApp({ session, onLogout }: { session: Session; onLogout: () => v
               </span>
             </p>
           </div>
-          <button onClick={onLogout} className="flex items-center gap-1.5 text-xs text-white/30 hover:text-white/70 transition px-3 py-2 rounded-lg hover:bg-white/8">
-            <LogOut className="w-3.5 h-3.5" /> Sign out
-          </button>
+          <div className="flex items-center gap-2">
+            <button onClick={() => { setEditOpen(true); setEditError(""); setEditNewUser(""); setEditNewPass(""); setEditCurPass(""); }}
+              className="flex items-center gap-1.5 text-xs text-white/30 hover:text-white/70 transition px-3 py-2 rounded-lg hover:bg-white/8">
+              <Settings className="w-3.5 h-3.5" />
+            </button>
+            <button onClick={onLogout} className="flex items-center gap-1.5 text-xs text-white/30 hover:text-white/70 transition px-3 py-2 rounded-lg hover:bg-white/8">
+              <LogOut className="w-3.5 h-3.5" /> Sign out
+            </button>
+          </div>
         </div>
+
+        {/* Edit credentials modal */}
+        {editOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm px-4">
+            <div className="bg-[#0d1b30] border border-white/10 rounded-2xl p-6 w-full max-w-sm flex flex-col gap-4 shadow-2xl">
+              <div className="flex items-center justify-between">
+                <h2 className="font-extrabold text-base text-white flex items-center gap-2">
+                  <Settings className="w-4 h-4 text-sky-400" /> Edit Account
+                </h2>
+                <button onClick={() => setEditOpen(false)} className="text-white/30 hover:text-white/70 transition">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <p className="text-white/35 text-xs">Leave a field blank to keep it unchanged. Current password is always required.</p>
+              <div className="flex flex-col gap-3">
+                <div className="flex flex-col gap-1">
+                  <label className="text-[10px] font-bold uppercase tracking-widest text-white/40">New Username</label>
+                  <input value={editNewUser} onChange={(e) => setEditNewUser(e.target.value)}
+                    placeholder={`current: @${session.username}`}
+                    className="bg-[#0f1f38] border border-white/15 rounded-xl px-3 py-2 text-white text-sm placeholder-white/20 focus:outline-none focus:border-sky-500 transition" />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <label className="text-[10px] font-bold uppercase tracking-widest text-white/40">New Password</label>
+                  <input type="password" value={editNewPass} onChange={(e) => setEditNewPass(e.target.value)}
+                    placeholder="leave blank to keep current"
+                    className="bg-[#0f1f38] border border-white/15 rounded-xl px-3 py-2 text-white text-sm placeholder-white/20 focus:outline-none focus:border-sky-500 transition" />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <label className="text-[10px] font-bold uppercase tracking-widest text-white/40">Current Password <span className="text-red-400">*</span></label>
+                  <input type="password" value={editCurPass} onChange={(e) => setEditCurPass(e.target.value)}
+                    placeholder="required to confirm changes"
+                    className="bg-[#0f1f38] border border-white/15 rounded-xl px-3 py-2 text-white text-sm placeholder-white/20 focus:outline-none focus:border-sky-500 transition" />
+                </div>
+                {editError && <p className="text-red-400 text-xs">{editError}</p>}
+                <button
+                  disabled={editSaving || !editCurPass.trim()}
+                  onClick={async () => {
+                    setEditError(""); setEditSaving(true);
+                    try {
+                      const res = await fetch(`/api/counter/users/${session.id}`, {
+                        method: "PATCH",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ newUsername: editNewUser || undefined, newPassword: editNewPass || undefined, currentPassword: editCurPass }),
+                      });
+                      if (!res.ok) { const d = await res.json(); setEditError(d.error ?? "Update failed"); return; }
+                      const updated = await res.json();
+                      const newSession = { ...session, username: updated.username };
+                      localStorage.setItem(SESSION_KEY, JSON.stringify(newSession));
+                      onSessionUpdate(newSession);
+                      setEditOpen(false);
+                    } catch { setEditError("Network error, please try again"); }
+                    finally { setEditSaving(false); }
+                  }}
+                  className="bg-sky-600 hover:bg-sky-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold rounded-xl py-2.5 text-sm transition">
+                  {editSaving ? "Saving…" : "Save Changes"}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Two-column: main content + sticky goal sidebar */}
         <div className="grid grid-cols-1 xl:grid-cols-[1fr_300px] gap-6 items-start">
@@ -1140,5 +1230,5 @@ export default function CallCounter() {
   function handleAuth(s: Session) { localStorage.setItem(SESSION_KEY, JSON.stringify(s)); setSession(s); }
   function handleLogout() { localStorage.removeItem(SESSION_KEY); setSession(null); }
   if (!session) return <AuthForm onAuth={handleAuth} />;
-  return <CounterApp session={session} onLogout={handleLogout} />;
+  return <CounterApp session={session} onLogout={handleLogout} onSessionUpdate={handleAuth} />;
 }

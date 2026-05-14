@@ -297,6 +297,42 @@ router.delete("/counter/enrollments/:id", async (req, res) => {
 });
 
 /* ─── Leaderboard ────────────────────────────────────────────── */
+/* ─── Update username / password ─────────────────────────────── */
+router.patch("/counter/users/:id", async (req, res) => {
+  const { id } = req.params;
+  const { newUsername, newPassword, currentPassword } = req.body as {
+    newUsername?: string; newPassword?: string; currentPassword?: string;
+  };
+  if (!currentPassword?.trim()) { res.status(400).json({ error: "Current password is required" }); return; }
+
+  const [user] = await db.select().from(counterUsersTable).where(eq(counterUsersTable.id, id));
+  if (!user) { res.status(404).json({ error: "User not found" }); return; }
+
+  const ok = await verifyPassword(currentPassword, user.passwordHash);
+  if (!ok) { res.status(401).json({ error: "Current password is incorrect" }); return; }
+
+  const updates: Partial<typeof counterUsersTable.$inferInsert> = {};
+
+  if (newUsername?.trim()) {
+    const taken = await db.select({ id: counterUsersTable.id })
+      .from(counterUsersTable)
+      .where(eq(counterUsersTable.username, newUsername.trim().toLowerCase()));
+    if (taken.length && taken[0].id !== id) { res.status(409).json({ error: "Username already taken" }); return; }
+    updates.username = newUsername.trim().toLowerCase();
+  }
+
+  if (newPassword?.trim()) {
+    updates.passwordHash = await hashPassword(newPassword.trim());
+  }
+
+  if (!Object.keys(updates).length) { res.status(400).json({ error: "Nothing to update" }); return; }
+
+  const [updated] = await db.update(counterUsersTable).set(updates).where(eq(counterUsersTable.id, id))
+    .returning({ id: counterUsersTable.id, username: counterUsersTable.username, plan: counterUsersTable.plan });
+
+  res.json(updated);
+});
+
 router.get("/counter/leaderboard", async (req, res) => {
   const month = (req.query.month as string) || monthKey();
   const today = todayKey();
@@ -330,6 +366,8 @@ router.get("/counter/leaderboard", async (req, res) => {
     const rmsF5          = final5DayCount(rmsEnrollments);
     const kuberF5        = final5DayCount(kuberEnrollments);
 
+    const kuberDebtCents = kuberEnrollments.reduce((s, e) => s + e.enrolledAmountCents, 0);
+
     const rmsBonus   = (plan === "RMS"   || plan === "Both") ? calcRmsBonus(rmsEnrollments.length, totalDebtCents, rmsF5, calls, talk)        : null;
     const kuberBonus = (plan === "Kuber" || plan === "Both") ? calcKuberBonus(kuberEnrollments.length, leadsAssigned, kuberF5, calls, talk) : null;
     const primary    = rmsBonus ?? kuberBonus!;
@@ -343,7 +381,9 @@ router.get("/counter/leaderboard", async (req, res) => {
       monthDealCount: enrollments.length,
       rmsDealCount: rmsEnrollments.length,
       kuberDealCount: kuberEnrollments.length,
-      monthEnrolledDebtCents: totalDebtCents,
+      rmsEnrolledDebtCents: totalDebtCents,
+      kuberEnrolledDebtCents: kuberDebtCents,
+      monthEnrolledDebtCents: totalDebtCents + kuberDebtCents,
       leadsAssigned,
       estimatedBonus: (rmsBonus?.total ?? 0) + (kuberBonus?.total ?? 0),
       bonusEligible: primary.eligible,

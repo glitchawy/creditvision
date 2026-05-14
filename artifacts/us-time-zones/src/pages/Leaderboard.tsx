@@ -28,6 +28,8 @@ interface LeaderboardEntry {
   monthDealCount: number;
   rmsDealCount: number;
   kuberDealCount: number;
+  rmsEnrolledDebtCents: number;
+  kuberEnrolledDebtCents: number;
   monthEnrolledDebtCents: number;
   leadsAssigned: number;
   estimatedBonus: number;
@@ -112,7 +114,7 @@ function toViewEntry(e: LeaderboardEntry, tab: PlanTab): ViewEntry {
       userId: e.userId, username: e.username, plan: e.plan,
       todayCallCount: e.todayCallCount, todayTalkSeconds: e.todayTalkSeconds,
       displayDealCount: e.rmsDealCount,
-      displayDebtCents: e.monthEnrolledDebtCents,
+      displayDebtCents: e.rmsEnrolledDebtCents,
       displayLeads: null,
       displayBonus: b.total,
       displayEligible: b.eligible,
@@ -126,7 +128,7 @@ function toViewEntry(e: LeaderboardEntry, tab: PlanTab): ViewEntry {
       userId: e.userId, username: e.username, plan: e.plan,
       todayCallCount: e.todayCallCount, todayTalkSeconds: e.todayTalkSeconds,
       displayDealCount: e.kuberDealCount,
-      displayDebtCents: null,
+      displayDebtCents: e.kuberEnrolledDebtCents,
       displayLeads: e.leadsAssigned,
       displayBonus: b.total,
       displayEligible: b.eligible,
@@ -211,7 +213,6 @@ export default function Leaderboard() {
     { id: "Kuber", label: "Kuber", color: "text-violet-400/60", active: "bg-violet-500/15 text-violet-300 border-violet-500/30" },
   ];
 
-  const showDebt  = planTab !== "Kuber";
   const showLeads = planTab === "Kuber";
 
   return (
@@ -298,14 +299,12 @@ export default function Leaderboard() {
                         </div>
                         <div className="font-bold text-white text-sm">{entry.displayDealCount}</div>
                       </div>
-                      {showDebt && (
-                        <div className="bg-black/20 rounded-xl px-3 py-2">
-                          <div className="text-white/30 text-[9px] uppercase tracking-wider mb-0.5 flex items-center gap-1">
-                            <DollarSign className="w-2.5 h-2.5" /> Enrolled
-                          </div>
-                          <div className="font-bold text-emerald-400 text-sm">{fmtDollars(entry.displayDebtCents ?? 0)}</div>
+                      <div className="bg-black/20 rounded-xl px-3 py-2">
+                        <div className="text-white/30 text-[9px] uppercase tracking-wider mb-0.5 flex items-center gap-1">
+                          <DollarSign className="w-2.5 h-2.5" /> Enrolled
                         </div>
-                      )}
+                        <div className="font-bold text-emerald-400 text-sm">{fmtDollars(entry.displayDebtCents ?? 0)}</div>
+                      </div>
                       {showLeads && (
                         <div className="bg-black/20 rounded-xl px-3 py-2">
                           <div className="text-white/30 text-[9px] uppercase tracking-wider mb-0.5 flex items-center gap-1">
@@ -361,9 +360,7 @@ export default function Leaderboard() {
                     </th>
                     <SortTh col="username"          label="Rep"            sortKey={mSortKey} sortDir={mSortDir} onSort={handleMSort} />
                     <SortTh col="displayDealCount"  label="Deals"          sortKey={mSortKey} sortDir={mSortDir} onSort={handleMSort} />
-                    {showDebt && (
-                      <SortTh col="displayDebtCents" label="Enrolled Debt" sortKey={mSortKey} sortDir={mSortDir} onSort={handleMSort} />
-                    )}
+                    <SortTh col="displayDebtCents" label="Enrolled Debt" sortKey={mSortKey} sortDir={mSortDir} onSort={handleMSort} />
                     {showLeads && (
                       <th className="px-4 py-3 text-left">
                         <span className="text-[10px] font-bold text-white/30 uppercase tracking-widest">Leads</span>
@@ -398,13 +395,11 @@ export default function Leaderboard() {
                         <td className="px-4 py-3">
                           <span className="font-semibold text-white/75 tabular-nums">{entry.displayDealCount}</span>
                         </td>
-                        {showDebt && (
-                          <td className="px-4 py-3">
-                            <span className={`font-semibold tabular-nums ${(entry.displayDebtCents ?? 0) >= 2_500_000 ? "text-emerald-400" : "text-white/70"}`}>
-                              {fmtDollars(entry.displayDebtCents ?? 0)}
-                            </span>
-                          </td>
-                        )}
+                        <td className="px-4 py-3">
+                          <span className={`font-semibold tabular-nums ${(entry.displayDebtCents ?? 0) >= 2_500_000 ? "text-emerald-400" : "text-white/70"}`}>
+                            {fmtDollars(entry.displayDebtCents ?? 0)}
+                          </span>
+                        </td>
                         {showLeads && (
                           <td className="px-4 py-3">
                             <span className="font-semibold text-sky-300 tabular-nums">{entry.displayLeads ?? 0}</span>
