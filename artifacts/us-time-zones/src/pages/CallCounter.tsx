@@ -233,6 +233,133 @@ function BonusCard({ summary }: { summary: EnrollmentSummary }) {
   );
 }
 
+/* ─── Bonus structure reference card ────────────────────────── */
+function TierRow({ left, right, highlight = false }: { left: string; right: string; highlight?: boolean }) {
+  return (
+    <div className={`flex items-center justify-between px-3 py-1.5 rounded-lg text-xs ${highlight ? "bg-yellow-500/8 text-yellow-300" : "text-white/55"}`}>
+      <span>{left}</span>
+      <span className={`font-bold tabular-nums ${highlight ? "text-yellow-300" : "text-white/80"}`}>{right}</span>
+    </div>
+  );
+}
+function TierGroup({ title, color, children }: { title: string; color: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col gap-0.5">
+      <div className={`text-[9px] font-extrabold uppercase tracking-[0.15em] px-3 mb-1 ${color}`}>{title}</div>
+      {children}
+    </div>
+  );
+}
+
+function BonusStructureCard({ plan }: { plan: Plan }) {
+  const [open, setOpen] = useState(false);
+  const planColor = plan === "Kuber" ? "bg-violet-500/15 text-violet-300" : plan === "Both" ? "bg-amber-500/15 text-amber-300" : "bg-sky-500/15 text-sky-300";
+
+  return (
+    <section className="bg-[#0d1b30] border border-white/8 rounded-2xl overflow-hidden">
+      <button onClick={() => setOpen((v) => !v)}
+        className="w-full flex items-center justify-between px-6 py-4 hover:bg-white/3 transition text-left">
+        <div className="flex items-center gap-2">
+          <Trophy className="w-3.5 h-3.5 text-yellow-400/60" />
+          <span className="text-xs font-bold text-white/40 uppercase tracking-widest">Bonus Structure</span>
+          <span className={`text-[9px] font-extrabold uppercase tracking-widest px-2 py-0.5 rounded-full ${planColor}`}>{plan}</span>
+        </div>
+        {open ? <ChevronUp className="w-4 h-4 text-white/25" /> : <ChevronDown className="w-4 h-4 text-white/25" />}
+      </button>
+
+      {open && (
+        <div className="px-6 pb-6 flex flex-col gap-6 border-t border-white/5 pt-5">
+
+          {/* ── RMS ── */}
+          {(plan === "RMS" || plan === "Both") && (
+            <div className="flex flex-col gap-3">
+              {plan === "Both" && (
+                <div className="text-[10px] font-extrabold uppercase tracking-widest text-sky-400/70 flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-sky-500 inline-block" /> RMS Plan
+                </div>
+              )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="bg-[#0a1628] border border-white/5 rounded-xl p-3 flex flex-col gap-0.5">
+                  <TierGroup title="Per Enrollment" color="text-sky-400/60">
+                    <TierRow left="Every deal closed" right="$35 / deal" />
+                    <TierRow left="Every $25,000 enrolled debt" right="+$50" />
+                  </TierGroup>
+                </div>
+                <div className="bg-[#0a1628] border border-white/5 rounded-xl p-3 flex flex-col gap-0.5">
+                  <TierGroup title="Deal Count Bonus" color="text-sky-400/60">
+                    <TierRow left="3 deals" right="$100" />
+                    <TierRow left="5 deals" right="$200" />
+                    <TierRow left="7 deals" right="$350" />
+                    <TierRow left="9+ deals" right="$500" highlight />
+                  </TierGroup>
+                </div>
+                <div className="bg-[#0a1628] border border-white/5 rounded-xl p-3 sm:col-span-2 flex flex-col gap-0.5">
+                  <TierGroup title="Final 5-Day Push (last 5 days of month)" color="text-sky-400/60">
+                    <TierRow left="2+ enrollments in last 5 days" right="$100" />
+                    <TierRow left="3+ enrollments in last 5 days" right="$200" highlight />
+                  </TierGroup>
+                </div>
+              </div>
+              <div className="bg-white/3 border border-white/5 rounded-xl px-4 py-2.5 text-xs text-white/35">
+                <span className="text-white/50 font-semibold">Eligibility requirements:</span> $25,000+ enrolled debt · 2+ deals · 100 daily calls · 2h 30m talk time
+              </div>
+            </div>
+          )}
+
+          {/* ── Kuber ── */}
+          {(plan === "Kuber" || plan === "Both") && (
+            <div className="flex flex-col gap-3">
+              {plan === "Both" && (
+                <div className="text-[10px] font-extrabold uppercase tracking-widest text-violet-400/70 flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-violet-500 inline-block" /> Kuber Plan
+                </div>
+              )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="bg-[#0a1628] border border-white/5 rounded-xl p-3 flex flex-col gap-0.5">
+                  <TierGroup title="Per-Enrollment (by conversion rate)" color="text-violet-400/60">
+                    <TierRow left="10%–11.9% rate" right="$25 / deal" />
+                    <TierRow left="12%–13.9% rate" right="$40 / deal" />
+                    <TierRow left="14%–15.9% rate" right="$55 / deal" />
+                    <TierRow left="16%+ rate" right="$70 / deal" highlight />
+                  </TierGroup>
+                </div>
+                <div className="bg-[#0a1628] border border-white/5 rounded-xl p-3 flex flex-col gap-0.5">
+                  <TierGroup title="Volume Bonus" color="text-violet-400/60">
+                    <TierRow left="5 enrollments" right="$100" />
+                    <TierRow left="7 enrollments" right="$150" />
+                    <TierRow left="9 enrollments" right="$200" />
+                    <TierRow left="11 enrollments" right="$300" />
+                    <TierRow left="13 enrollments" right="$450" />
+                    <TierRow left="15+ enrollments" right="$600" highlight />
+                  </TierGroup>
+                </div>
+                <div className="bg-[#0a1628] border border-white/5 rounded-xl p-3 flex flex-col gap-0.5">
+                  <TierGroup title="Conversion Accelerator (monthly)" color="text-violet-400/60">
+                    <TierRow left="13% conversion rate" right="$100" />
+                    <TierRow left="14% conversion rate" right="$200" />
+                    <TierRow left="15% conversion rate" right="$300" />
+                    <TierRow left="16% conversion rate" right="$500" highlight />
+                  </TierGroup>
+                </div>
+                <div className="bg-[#0a1628] border border-white/5 rounded-xl p-3 flex flex-col gap-0.5">
+                  <TierGroup title="Final 5-Day Push" color="text-violet-400/60">
+                    <TierRow left="3+ enrollments in last 5 days" right="$100" />
+                    <TierRow left="5+ enrollments in last 5 days" right="$200" highlight />
+                  </TierGroup>
+                </div>
+              </div>
+              <div className="bg-white/3 border border-white/5 rounded-xl px-4 py-2.5 text-xs text-white/35">
+                <span className="text-white/50 font-semibold">Eligibility requirements:</span> 10%+ conversion rate · 100 daily calls · 2h 30m talk time
+              </div>
+            </div>
+          )}
+
+        </div>
+      )}
+    </section>
+  );
+}
+
 /* ─── Auth form ──────────────────────────────────────────────── */
 const PLAN_OPTIONS: { value: Plan; label: string; desc: string; color: string }[] = [
   { value: "RMS",   label: "RMS",   desc: "Deal-based + enrolled debt bonuses",     color: "border-sky-500/60 bg-sky-500/10 text-sky-300" },
@@ -891,6 +1018,9 @@ function CounterApp({ session, onLogout }: { session: Session; onLogout: () => v
 
         {/* ── Section 4: Bonus calculator ───────────────────────── */}
         {enrollSummary && <BonusCard summary={enrollSummary} />}
+
+        {/* ── Section 4b: Bonus structure reference ─────────────── */}
+        <BonusStructureCard plan={session.plan} />
 
         {/* ── Section 5: Daily history ──────────────────────────── */}
         {history.length > 0 && (
