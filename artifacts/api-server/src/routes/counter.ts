@@ -1,0 +1,557 @@
+import { Router } from "express";
+import type { Request, Response } from "express";
+import { eq, and, desc } from "drizzle-orm";
+import { scrypt, timingSafeEqual } from "crypto";
+import { promisify } from "util";
+import bcrypt from "bcryptjs";
+import {
+  db,
+  counterUsersTable,
+  counterDailyStatsTable,
+  counterEnrollmentsTable,
+  counterMonthlyLeadsTable,
+  counterCompetitionsTable,
+  counterCompetitionAwardsTable,
+} from "@workspace/db";
+
+const scryptAsync = promisify(scrypt);
+const router = Router();
+
+/* ─── Helpers ────────────────────────────────────────────────── */
+async function hashPassword(p: string): Promise<string> {
+  return bcrypt.hash(p, 10);
+}
+
+async function verifyPassword(p: string, stored: string): Promise<boolean> {
+  if (stored.startsWith("$2")) {
+    return bcrypt.compare(p, stored);
+  }
+  // legacy scrypt format: "<hex>.<salt>"
+  const [hash, salt] = stored.split(".");
+  if (!hash || !salt) return false;
+  const hashBuf    = Buffer.from(hash, "hex");
+  const derivedBuf = (await scryptAsync(p, salt, 64)) as Buffer;
+  return hashBuf.length === derivedBuf.length && timingSafeEqual(hashBuf, derivedBuf);
+}
+
+function todayKey(): string {
+  // Work day resets at 10:00 AM Eastern (handles DST automatically)
+  const now = new Date();
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/New_York",
+    year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", hour12: false,
+  }).formatToParts(now);
+  const p = Object.fromEntries(parts.map((x) => [x.type, x.value]));
+  let date = `${p["year"]}-${p["month"]}-${p["day"]}`;
+  if (parseInt(p["hour"] ?? "10") < 10) {
+    const d = new Date(`${date}T12:00:00`);
+    d.setDate(d.getDate() - 1);
+    date = d.toLocaleDateString("en-CA");
+  }
+  return date;
+}
+function monthKey(): string { return todayKey().slice(0, 7); }
+
+const DAILY_CALL_MIN  = 100;
+const DAILY_TALK_MIN  = 9000; // 2.5 hours in seconds
+
+function final5DayCount(enrollments: { enrolledAt: Date | string }[]): number {
+  const now = new Date();
+  const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  const cutoff  = new Date(now.getFullYear(), now.getMonth(), lastDay - 4);
+  cutoff.setHours(0, 0, 0, 0);
+  return enrollments.filter((e) => new Date(e.enrolledAt) >= cutoff).length;
+}
+
+/* ─── RMS Bonus ──────────────────────────────────────────────── */
+function calcRmsBonus(
+  dealCount: number,
+  totalDebtCents: number,
+  final5Count: number,
+  todayCallCount: number,
+  todayTalkSeconds: number,
+) {
+  const totalDebt         = totalDebtCents / 100;
+  const enrolledDollarBonus = Math.floor(totalDebt / 25000) * 50;
+  const perDealBonus      = dealCount * 35;
+  let dealCountBonus = 0;
+  if (dealCount >= 9)      dealCountBonus = 500;
+  else if (dealCount >= 7) dealCountBonus = 350;
+  else if (dealCount >= 5) dealCountBonus = 200;
+  else if (dealCount >= 3) dealCountBonus = 100;
+  let pushBonus = 0;
+  if (final5Count >= 3)      pushBonus = 200;
+  else if (final5Count >= 2) pushBonus = 100;
+  const total = enrolledDollarBonus + perDealBonus + dealCountBonus + pushBonus;
+
+  const monthlyMet       = totalDebt >= 25000 && dealCount >= 2;
+  const todayActivityMet = todayCallCount >= DAILY_CALL_MIN && todayTalkSeconds >= DAILY_TALK_MIN;
+  const eligible         = monthlyMet && todayActivityMet;
+
+  return { enrolledDollarBonus, perDealBonus, dealCountBonus, pushBonus, total, eligible, monthlyMet, todayActivityMet };
+}
+
+/* ─── Kuber Bonus ────────────────────────────────────────────── */
+function calcKuberBonus(
+  dealCount: number,
+  leadsAssigned: number,
+  final5Count: number,
+  todayCallCount: number,
+  todayTalkSeconds: number,
+) {
+  const conversionRate = leadsAssigned > 0 ? (dealCount / leadsAssigned) * 100 : 0;
+
+  // A. Per-enrollment conversion-based bonus
+  let perEnrollmentRate = 0;
+  if (conversionRate >= 16)      perEnrollmentRate = 70;
+  else if (conversionRate >= 14) perEnrollmentRate = 55;
+  else if (conversionRate >= 12) perEnrollmentRate = 40;
+  else if (conversionRate >= 10) perEnrollmentRate = 25;
+  const conversionBonus = perEnrollmentRate * dealCount;
+
+  // B. Volume bonus
+  let volumeBonus = 0;
+  if (dealCount >= 15)      volumeBonus = 600;
+  else if (dealCount >= 13) volumeBonus = 450;
+  else if (dealCount >= 11) volumeBonus = 300;
+  else if (dealCount >= 9)  volumeBonus = 200;
+  else if (dealCount >= 7)  volumeBonus = 150;
+  else if (dealCount >= 5)  volumeBonus = 100;
+
+  // C. Conversion accelerator
+  let acceleratorBonus = 0;
+  if (conversionRate >= 16)      acceleratorBonus = 500;
+  else if (conversionRate >= 15) acceleratorBonus = 300;
+  else if (conversionRate >= 14) acceleratorBonus = 200;
+  else if (conversionRate >= 13) acceleratorBonus = 100;
+
+  // D. Final 5-day push (Kuber: 3+ = $100, 5+ = $200)
+  let pushBonus = 0;
+  if (final5Count >= 5)      pushBonus = 200;
+  else if (final5Count >= 3) pushBonus = 100;
+
+  const total = conversionBonus + volumeBonus + acceleratorBonus + pushBonus;
+
+  const monthlyMet       = conversionRate >= 10 && dealCount > 0;
+  const todayActivityMet = todayCallCount >= DAILY_CALL_MIN && todayTalkSeconds >= DAILY_TALK_MIN;
+  const eligible         = monthlyMet && todayActivityMet;
+
+  return {
+    conversionRate: Math.round(conversionRate * 10) / 10,
+    perEnrollmentRate,
+    conversionBonus,
+    volumeBonus,
+    acceleratorBonus,
+    pushBonus,
+    total,
+    eligible,
+    monthlyMet,
+    todayActivityMet,
+  };
+}
+
+/* ─── Admin: hash & save a plain-text password ───────────────── */
+router.post("/counter/admin/reset-password", async (req, res) => {
+  const secret = process.env.SESSION_SECRET;
+  if (!secret || req.headers["x-admin-secret"] !== secret) {
+    res.status(401).json({ error: "Unauthorized" }); return;
+  }
+  const { userId, newPassword } = req.body as { userId?: string; newPassword?: string };
+  if (!userId?.trim() || !newPassword?.trim()) {
+    res.status(400).json({ error: "userId and newPassword are required" }); return;
+  }
+  const [user] = await db.select({ id: counterUsersTable.id, username: counterUsersTable.username })
+    .from(counterUsersTable).where(eq(counterUsersTable.id, userId.trim()));
+  if (!user) { res.status(404).json({ error: "User not found" }); return; }
+  const passwordHash = await hashPassword(newPassword.trim());
+  await db.update(counterUsersTable).set({ passwordHash }).where(eq(counterUsersTable.id, user.id));
+  res.json({ ok: true, username: user.username });
+});
+
+/* ─── Auth ───────────────────────────────────────────────────── */
+const VALID_PLANS = ["RMS", "Kuber", "Both"] as const;
+type Plan = (typeof VALID_PLANS)[number];
+
+router.post("/counter/register", async (req, res) => {
+  const { username, password, plan } = req.body as { username?: string; password?: string; plan?: string };
+  if (!username?.trim() || !password?.trim()) {
+    res.status(400).json({ error: "username and password are required" }); return;
+  }
+  if (!plan || !VALID_PLANS.includes(plan as Plan)) {
+    res.status(400).json({ error: "plan must be RMS, Kuber, or Both" }); return;
+  }
+  const exists = await db.select({ id: counterUsersTable.id }).from(counterUsersTable)
+    .where(eq(counterUsersTable.username, username.trim().toLowerCase()));
+  if (exists.length) { res.status(409).json({ error: "Username already taken" }); return; }
+  const passwordHash = await hashPassword(password);
+  const [user] = await db.insert(counterUsersTable)
+    .values({ username: username.trim().toLowerCase(), passwordHash, plan })
+    .returning({ id: counterUsersTable.id, username: counterUsersTable.username, plan: counterUsersTable.plan });
+  res.status(201).json(user);
+});
+
+router.post("/counter/login", async (req, res) => {
+  const { username, password } = req.body as { username?: string; password?: string };
+  if (!username?.trim() || !password?.trim()) {
+    res.status(400).json({ error: "username and password are required" }); return;
+  }
+  const [user] = await db.select().from(counterUsersTable)
+    .where(eq(counterUsersTable.username, username.trim().toLowerCase()));
+  if (!user) { res.status(401).json({ error: "Invalid username or password" }); return; }
+  const ok = await verifyPassword(password, user.passwordHash);
+  if (!ok) { res.status(401).json({ error: "Invalid username or password" }); return; }
+  res.json({ id: user.id, username: user.username, plan: user.plan });
+});
+
+/* ─── Daily stats ────────────────────────────────────────────── */
+router.get("/counter/users/:userId/today", async (req, res) => {
+  const date = todayKey();
+  const [row] = await db.select().from(counterDailyStatsTable)
+    .where(and(eq(counterDailyStatsTable.userId, req.params.userId), eq(counterDailyStatsTable.date, date)));
+  res.json(row ?? { userId: req.params.userId, date, callCount: 0, talkSeconds: 0 });
+});
+
+router.put("/counter/users/:userId/today", async (req, res) => {
+  const { callCount, talkSeconds } = req.body as { callCount?: number; talkSeconds?: number };
+  if (callCount == null || talkSeconds == null) {
+    res.status(400).json({ error: "callCount and talkSeconds are required" }); return;
+  }
+  const date = todayKey();
+  const [row] = await db.insert(counterDailyStatsTable)
+    .values({ userId: req.params.userId, date, callCount, talkSeconds })
+    .onConflictDoUpdate({
+      target: [counterDailyStatsTable.userId, counterDailyStatsTable.date],
+      set: { callCount, talkSeconds, updatedAt: new Date() },
+    }).returning();
+  res.json(row);
+});
+
+router.get("/counter/users/:userId/history", async (req, res) => {
+  const today = todayKey();
+  const rows = await db.select().from(counterDailyStatsTable)
+    .where(eq(counterDailyStatsTable.userId, req.params.userId))
+    .orderBy(desc(counterDailyStatsTable.date));
+  res.json(rows.filter((r) => r.date !== today));
+});
+
+/* ─── Monthly leads (Kuber) ──────────────────────────────────── */
+router.get("/counter/users/:userId/leads", async (req, res) => {
+  const month = (req.query.month as string) || monthKey();
+  const [row] = await db.select().from(counterMonthlyLeadsTable)
+    .where(and(eq(counterMonthlyLeadsTable.userId, req.params.userId), eq(counterMonthlyLeadsTable.month, month)));
+  res.json({ leadsAssigned: row?.leadsAssigned ?? 0, month });
+});
+
+router.put("/counter/users/:userId/leads", async (req, res) => {
+  const { leadsAssigned } = req.body as { leadsAssigned?: number };
+  if (leadsAssigned == null || leadsAssigned < 0) {
+    res.status(400).json({ error: "leadsAssigned must be a non-negative number" }); return;
+  }
+  const month = monthKey();
+  const [row] = await db.insert(counterMonthlyLeadsTable)
+    .values({ userId: req.params.userId, month, leadsAssigned })
+    .onConflictDoUpdate({
+      target: [counterMonthlyLeadsTable.userId, counterMonthlyLeadsTable.month],
+      set: { leadsAssigned, updatedAt: new Date() },
+    }).returning();
+  res.json(row);
+});
+
+/* ─── Enrollments ────────────────────────────────────────────── */
+router.get("/counter/users/:userId/enrollments", async (req, res) => {
+  const month = (req.query.month as string) || monthKey();
+  const [user, rows, todayStats, leadsRow] = await Promise.all([
+    db.select({ plan: counterUsersTable.plan }).from(counterUsersTable)
+      .where(eq(counterUsersTable.id, req.params.userId)).then((r) => r[0] ?? null),
+    db.select().from(counterEnrollmentsTable)
+      .where(and(eq(counterEnrollmentsTable.userId, req.params.userId), eq(counterEnrollmentsTable.month, month)))
+      .orderBy(desc(counterEnrollmentsTable.enrolledAt)),
+    db.select().from(counterDailyStatsTable)
+      .where(and(eq(counterDailyStatsTable.userId, req.params.userId), eq(counterDailyStatsTable.date, todayKey())))
+      .then((r) => r[0] ?? null),
+    db.select().from(counterMonthlyLeadsTable)
+      .where(and(eq(counterMonthlyLeadsTable.userId, req.params.userId), eq(counterMonthlyLeadsTable.month, month)))
+      .then((r) => r[0] ?? null),
+  ]);
+
+  const plan          = (user?.plan ?? "RMS") as Plan;
+  const calls         = todayStats?.callCount ?? 0;
+  const talk          = todayStats?.talkSeconds ?? 0;
+  const leadsAssigned = leadsRow?.leadsAssigned ?? 0;
+
+  // For "Both" users split by planAssigned; single-plan users own all rows
+  const rmsRows   = plan === "Both" ? rows.filter((r) => r.planAssigned !== "Kuber")
+                  : plan === "RMS"  ? rows : [];
+  const kuberRows = plan === "Both" ? rows.filter((r) => r.planAssigned === "Kuber")
+                  : plan === "Kuber" ? rows : [];
+
+  const rmsDebtCents = rmsRows.reduce((s, r) => s + r.enrolledAmountCents, 0);
+  const rmsF5        = final5DayCount(rmsRows);
+  const kuberF5      = final5DayCount(kuberRows);
+
+  const rmsBonus   = (plan === "RMS"   || plan === "Both") ? calcRmsBonus(rmsRows.length, rmsDebtCents, rmsF5, calls, talk)        : null;
+  const kuberBonus = (plan === "Kuber" || plan === "Both") ? calcKuberBonus(kuberRows.length, leadsAssigned, kuberF5, calls, talk) : null;
+
+  res.json({
+    enrollments: rows,
+    totalDebtCents: rmsDebtCents,
+    dealCount: rows.length,
+    rmsDealCount: rmsRows.length,
+    kuberDealCount: kuberRows.length,
+    final5DayCount: rmsF5,
+    leadsAssigned,
+    plan,
+    rmsBonus,
+    kuberBonus,
+    bonus: rmsBonus ?? kuberBonus,
+  });
+});
+
+router.post("/counter/users/:userId/enrollments", async (req, res) => {
+  const { amountDollars, date, planAssigned } = req.body as { amountDollars?: number; date?: string; planAssigned?: string };
+  if (!amountDollars || amountDollars <= 0) {
+    res.status(400).json({ error: "amountDollars must be a positive number" }); return;
+  }
+  // Resolve user plan to determine allowed planAssigned values
+  const userRow = await db.select({ plan: counterUsersTable.plan }).from(counterUsersTable)
+    .where(eq(counterUsersTable.id, req.params.userId)).then((r) => r[0] ?? null);
+  const userPlan = (userRow?.plan ?? "RMS") as Plan;
+  // "Both" users may pass planAssigned ("RMS" or "Kuber"); single-plan users always use their own plan
+  const assignedPlan: "RMS" | "Kuber" =
+    userPlan === "Both"  ? (planAssigned === "Kuber" ? "Kuber" : "RMS")
+    : userPlan === "Kuber" ? "Kuber" : "RMS";
+
+  const dateStr    = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : todayKey();
+  const month      = dateStr.slice(0, 7);
+  const enrolledAt = new Date(`${dateStr}T12:00:00`);
+  const [row] = await db.insert(counterEnrollmentsTable)
+    .values({ userId: req.params.userId, enrolledAmountCents: Math.round(amountDollars * 100), month, planAssigned: assignedPlan, enrolledAt })
+    .returning();
+  res.status(201).json(row);
+});
+
+router.delete("/counter/enrollments/:id", async (req, res) => {
+  const deleted = await db.delete(counterEnrollmentsTable)
+    .where(eq(counterEnrollmentsTable.id, req.params.id)).returning();
+  if (!deleted.length) { res.status(404).json({ error: "Not found" }); return; }
+  res.status(204).end();
+});
+
+/* ─── Leaderboard ────────────────────────────────────────────── */
+/* ─── Update username / password ─────────────────────────────── */
+router.patch("/counter/users/:id", async (req, res) => {
+  const { id } = req.params;
+  const { newUsername, newPassword, currentPassword } = req.body as {
+    newUsername?: string; newPassword?: string; currentPassword?: string;
+  };
+  if (!currentPassword?.trim()) { res.status(400).json({ error: "Current password is required" }); return; }
+
+  const [user] = await db.select().from(counterUsersTable).where(eq(counterUsersTable.id, id));
+  if (!user) { res.status(404).json({ error: "User not found" }); return; }
+
+  const ok = await verifyPassword(currentPassword, user.passwordHash);
+  if (!ok) { res.status(401).json({ error: "Current password is incorrect" }); return; }
+
+  const updates: Partial<typeof counterUsersTable.$inferInsert> = {};
+
+  if (newUsername?.trim()) {
+    const taken = await db.select({ id: counterUsersTable.id })
+      .from(counterUsersTable)
+      .where(eq(counterUsersTable.username, newUsername.trim().toLowerCase()));
+    if (taken.length && taken[0].id !== id) { res.status(409).json({ error: "Username already taken" }); return; }
+    updates.username = newUsername.trim().toLowerCase();
+  }
+
+  if (newPassword?.trim()) {
+    updates.passwordHash = await hashPassword(newPassword.trim());
+  }
+
+  if (!Object.keys(updates).length) { res.status(400).json({ error: "Nothing to update" }); return; }
+
+  const [updated] = await db.update(counterUsersTable).set(updates).where(eq(counterUsersTable.id, id))
+    .returning({ id: counterUsersTable.id, username: counterUsersTable.username, plan: counterUsersTable.plan });
+
+  res.json(updated);
+});
+
+router.get("/counter/leaderboard", async (req, res) => {
+  const month = (req.query.month as string) || monthKey();
+  const today = todayKey();
+
+  const [users, allCompAwards] = await Promise.all([
+    db.select({ id: counterUsersTable.id, username: counterUsersTable.username, plan: counterUsersTable.plan })
+      .from(counterUsersTable),
+    db.select().from(counterCompetitionAwardsTable)
+      .where(eq(counterCompetitionAwardsTable.month, month)),
+  ]);
+
+  // Build userId -> total competition bonus cents map
+  const compBonusMap = new Map<string, number>();
+  for (const award of allCompAwards) {
+    compBonusMap.set(award.userId, (compBonusMap.get(award.userId) ?? 0) + award.prizeCents);
+  }
+
+  const entries = await Promise.all(users.map(async (user) => {
+    const [todayStats, enrollments, leadsRow] = await Promise.all([
+      db.select().from(counterDailyStatsTable)
+        .where(and(eq(counterDailyStatsTable.userId, user.id), eq(counterDailyStatsTable.date, today)))
+        .then((r) => r[0] ?? null),
+      db.select().from(counterEnrollmentsTable)
+        .where(and(eq(counterEnrollmentsTable.userId, user.id), eq(counterEnrollmentsTable.month, month))),
+      db.select().from(counterMonthlyLeadsTable)
+        .where(and(eq(counterMonthlyLeadsTable.userId, user.id), eq(counterMonthlyLeadsTable.month, month)))
+        .then((r) => r[0] ?? null),
+    ]);
+
+    const plan          = user.plan as Plan;
+    const calls         = todayStats?.callCount ?? 0;
+    const talk          = todayStats?.talkSeconds ?? 0;
+    const leadsAssigned = leadsRow?.leadsAssigned ?? 0;
+
+    const rmsEnrollments   = plan === "Both" ? enrollments.filter((e) => e.planAssigned !== "Kuber")
+                           : plan === "RMS"  ? enrollments : [];
+    const kuberEnrollments = plan === "Both" ? enrollments.filter((e) => e.planAssigned === "Kuber")
+                           : plan === "Kuber" ? enrollments : [];
+
+    const totalDebtCents = rmsEnrollments.reduce((s, e) => s + e.enrolledAmountCents, 0);
+    const rmsF5          = final5DayCount(rmsEnrollments);
+    const kuberF5        = final5DayCount(kuberEnrollments);
+    const kuberDebtCents = kuberEnrollments.reduce((s, e) => s + e.enrolledAmountCents, 0);
+
+    const rmsBonus   = (plan === "RMS"   || plan === "Both") ? calcRmsBonus(rmsEnrollments.length, totalDebtCents, rmsF5, calls, talk)           : null;
+    const kuberBonus = (plan === "Kuber" || plan === "Both") ? calcKuberBonus(kuberEnrollments.length, leadsAssigned, kuberF5, calls, talk) : null;
+    const primary    = rmsBonus ?? kuberBonus!;
+
+    const competitionBonusCents = compBonusMap.get(user.id) ?? 0;
+
+    return {
+      userId: user.id,
+      username: user.username,
+      plan: user.plan,
+      todayCallCount: calls,
+      todayTalkSeconds: talk,
+      monthDealCount: enrollments.length,
+      rmsDealCount: rmsEnrollments.length,
+      kuberDealCount: kuberEnrollments.length,
+      rmsEnrolledDebtCents: totalDebtCents,
+      kuberEnrolledDebtCents: kuberDebtCents,
+      monthEnrolledDebtCents: totalDebtCents + kuberDebtCents,
+      leadsAssigned,
+      estimatedBonus: (rmsBonus?.total ?? 0) + (kuberBonus?.total ?? 0) + competitionBonusCents / 100,
+      competitionBonusCents,
+      bonusEligible: primary.eligible,
+      monthlyMet: primary.monthlyMet,
+      todayActivityMet: primary.todayActivityMet,
+      rmsBonus,
+      kuberBonus,
+    };
+  }));
+
+  entries.sort((a, b) =>
+    b.estimatedBonus - a.estimatedBonus ||
+    b.monthEnrolledDebtCents - a.monthEnrolledDebtCents ||
+    b.monthDealCount - a.monthDealCount ||
+    b.todayCallCount - a.todayCallCount,
+  );
+
+  res.json(entries.map((e, i) => ({ ...e, rank: i + 1 })));
+});
+
+/* ─── Competitions ────────────────────────────────────────────── */
+function requireAdmin(req: Request, res: Response): boolean {
+  const secret = process.env["ADMIN_PASSWORD"] || process.env["SESSION_SECRET"];
+  if (!secret || req.headers["x-admin-secret"] !== secret) {
+    res.status(403).json({ error: "Forbidden" }); return false;
+  }
+  return true;
+}
+
+router.get("/counter/admin/verify", (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  res.json({ ok: true });
+});
+
+router.get("/counter/competitions", async (req, res) => {
+  const month = (req.query.month as string) || monthKey();
+  const [competitions, awards] = await Promise.all([
+    db.select().from(counterCompetitionsTable).orderBy(desc(counterCompetitionsTable.createdAt)),
+    db.select({
+      id: counterCompetitionAwardsTable.id,
+      competitionId: counterCompetitionAwardsTable.competitionId,
+      userId: counterCompetitionAwardsTable.userId,
+      username: counterUsersTable.username,
+      month: counterCompetitionAwardsTable.month,
+      prizeCents: counterCompetitionAwardsTable.prizeCents,
+      notes: counterCompetitionAwardsTable.notes,
+      awardedAt: counterCompetitionAwardsTable.awardedAt,
+    }).from(counterCompetitionAwardsTable)
+      .innerJoin(counterUsersTable, eq(counterCompetitionAwardsTable.userId, counterUsersTable.id))
+      .where(eq(counterCompetitionAwardsTable.month, month)),
+  ]);
+  res.json(competitions.map((c) => ({ ...c, awards: awards.filter((a) => a.competitionId === c.id) })));
+});
+
+router.post("/counter/competitions", async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const { name, description, prizeCents, month, isActive, criteriaType, criteriaValue } = req.body as {
+    name?: string; description?: string; prizeCents?: number; month?: string;
+    isActive?: boolean; criteriaType?: string; criteriaValue?: number;
+  };
+  if (!name?.trim()) { res.status(400).json({ error: "name is required" }); return; }
+  const [row] = await db.insert(counterCompetitionsTable).values({
+    name: name.trim(), description: description?.trim() ?? "",
+    prizeCents: prizeCents ?? 0, month: month ?? null, isActive: isActive ?? true,
+    criteriaType: criteriaType ?? "manual", criteriaValue: criteriaValue ?? 0,
+  }).returning();
+  res.json(row);
+});
+
+router.patch("/counter/competitions/:id", async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const { name, description, prizeCents, month, isActive, criteriaType, criteriaValue } = req.body as {
+    name?: string; description?: string; prizeCents?: number; month?: string | null;
+    isActive?: boolean; criteriaType?: string; criteriaValue?: number;
+  };
+  const set: Record<string, unknown> = {};
+  if (name != null) set["name"] = name.trim();
+  if (description != null) set["description"] = description.trim();
+  if (prizeCents != null) set["prizeCents"] = prizeCents;
+  if (month !== undefined) set["month"] = month ?? null;
+  if (isActive != null) set["isActive"] = isActive;
+  if (criteriaType != null) set["criteriaType"] = criteriaType;
+  if (criteriaValue != null) set["criteriaValue"] = criteriaValue;
+  const [row] = await db.update(counterCompetitionsTable).set(set)
+    .where(eq(counterCompetitionsTable.id, req.params.id)).returning();
+  if (!row) { res.status(404).json({ error: "Not found" }); return; }
+  res.json(row);
+});
+
+router.delete("/counter/competitions/:id", async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  await db.delete(counterCompetitionsTable).where(eq(counterCompetitionsTable.id, req.params.id));
+  res.json({ ok: true });
+});
+
+router.post("/counter/competitions/:id/awards", async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const { userId, month, prizeCents, notes } = req.body as {
+    userId?: string; month?: string; prizeCents?: number; notes?: string;
+  };
+  if (!userId || !month || prizeCents == null) {
+    res.status(400).json({ error: "userId, month, and prizeCents are required" }); return;
+  }
+  const [row] = await db.insert(counterCompetitionAwardsTable)
+    .values({ competitionId: req.params.id, userId, month, prizeCents, notes: notes ?? "" })
+    .returning();
+  res.json(row);
+});
+
+router.delete("/counter/competitions/awards/:awardId", async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  await db.delete(counterCompetitionAwardsTable)
+    .where(eq(counterCompetitionAwardsTable.id, req.params.awardId));
+  res.json({ ok: true });
+});
+
+export default router;
