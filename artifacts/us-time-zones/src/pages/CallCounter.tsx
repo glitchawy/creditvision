@@ -270,11 +270,13 @@ function BonusPlanSection({ label, color, eligible, monthlyMet, todayActivityMet
   );
 }
 
-function BonusCard({ summary }: { summary: EnrollmentSummary }) {
+function BonusCard({ summary, competitionBonusCents = 0 }: { summary: EnrollmentSummary; competitionBonusCents?: number }) {
   const { dealCount, rmsDealCount, kuberDealCount, totalDebtCents, final5DayCount, leadsAssigned, plan, rmsBonus, kuberBonus } = summary;
   const rmsCount   = plan === "Both" ? rmsDealCount   : dealCount;
   const kuberCount = plan === "Both" ? kuberDealCount : dealCount;
-  const grandTotal = (rmsBonus?.total ?? 0) + (kuberBonus?.total ?? 0);
+  const baseBonusTotal = (rmsBonus?.total ?? 0) + (kuberBonus?.total ?? 0);
+  const competitionBonus = competitionBonusCents / 100;
+  const grandTotal = baseBonusTotal + competitionBonus;
   const anyEligible = rmsBonus?.eligible || kuberBonus?.eligible;
 
   const rmsRows = rmsBonus ? [
@@ -338,22 +340,35 @@ function BonusCard({ summary }: { summary: EnrollmentSummary }) {
         </BonusPlanSection>
       )}
 
+      {/* Competition prizes line */}
+      {competitionBonus > 0 && (
+        <div className="flex flex-col gap-1.5 bg-yellow-500/5 border border-yellow-500/15 rounded-xl px-4 py-3">
+          <div className="text-[10px] font-bold uppercase tracking-widest text-yellow-400/60 flex items-center gap-1.5">
+            <Award className="w-3 h-3" /> Competition Prizes
+          </div>
+          <div className="flex items-center justify-between">
+            <span className="text-sm text-white/70">Awarded this month</span>
+            <span className="text-lg font-extrabold text-yellow-400">+${competitionBonus.toLocaleString()}</span>
+          </div>
+        </div>
+      )}
+
       {/* Grand total for Both */}
-      {plan === "Both" && (rmsRows.length > 0 || kuberRows.length > 0) && (
+      {plan === "Both" && (rmsRows.length > 0 || kuberRows.length > 0 || competitionBonus > 0) && (
         <div className="border-t border-white/10 pt-3 flex items-center justify-between">
           <span className="font-bold text-white text-sm">Combined Total</span>
           <span className="text-2xl font-extrabold text-yellow-400">${grandTotal.toLocaleString()}</span>
         </div>
       )}
 
-      {plan !== "Both" && (rmsRows.length > 0 || kuberRows.length > 0) && (
+      {plan !== "Both" && (rmsRows.length > 0 || kuberRows.length > 0 || competitionBonus > 0) && (
         <div className="border-t border-white/8 pt-2 flex items-center justify-between">
           <span className="font-bold text-white">Total Estimated Bonus</span>
           <span className="text-2xl font-extrabold text-yellow-400">${grandTotal.toLocaleString()}</span>
         </div>
       )}
 
-      {rmsRows.length === 0 && kuberRows.length === 0 && (
+      {rmsRows.length === 0 && kuberRows.length === 0 && competitionBonus === 0 && (
         <div className="text-white/25 text-sm">Log enrollments below to see your bonus breakdown.</div>
       )}
 
@@ -1711,7 +1726,15 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
         </section>
 
         {/* ── Section 4: Bonus calculator ───────────────────────── */}
-        {enrollSummary && <BonusCard summary={enrollSummary} />}
+        {enrollSummary && (
+          <BonusCard
+            summary={enrollSummary}
+            competitionBonusCents={competitions
+              .flatMap((c) => c.awards)
+              .filter((a) => a.userId === session.id)
+              .reduce((s, a) => s + a.prizeCents, 0)}
+          />
+        )}
 
         {/* ── Section 4b: Competitions ───────────────────────────── */}
         <CompetitionsSection
