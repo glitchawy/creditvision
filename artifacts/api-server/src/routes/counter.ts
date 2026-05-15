@@ -460,7 +460,7 @@ router.get("/counter/leaderboard", async (req, res) => {
 
 /* ─── Competitions ────────────────────────────────────────────── */
 function requireAdmin(req: Request, res: Response): boolean {
-  const secret = process.env["SESSION_SECRET"];
+  const secret = process.env["ADMIN_PASSWORD"] || process.env["SESSION_SECRET"];
   if (!secret || req.headers["x-admin-secret"] !== secret) {
     res.status(403).json({ error: "Forbidden" }); return false;
   }
