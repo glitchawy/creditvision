@@ -37,9 +37,13 @@ async function runStartupMigrations() {
         prize_cents INTEGER NOT NULL DEFAULT 0,
         month TEXT,
         is_active BOOLEAN NOT NULL DEFAULT TRUE,
+        criteria_type TEXT NOT NULL DEFAULT 'manual',
+        criteria_value INTEGER NOT NULL DEFAULT 0,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       )
     `);
+    await db.execute(sql`ALTER TABLE counter_competitions ADD COLUMN IF NOT EXISTS criteria_type TEXT NOT NULL DEFAULT 'manual'`);
+    await db.execute(sql`ALTER TABLE counter_competitions ADD COLUMN IF NOT EXISTS criteria_value INTEGER NOT NULL DEFAULT 0`);
     await db.execute(sql`
       CREATE TABLE IF NOT EXISTS counter_competition_awards (
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

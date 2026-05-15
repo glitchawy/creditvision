@@ -51,7 +51,24 @@ interface CompetitionAward {
 interface Competition {
   id: string; name: string; description: string; prizeCents: number;
   month: string | null; isActive: boolean; createdAt: string;
+  criteriaType: string; criteriaValue: number;
   awards: CompetitionAward[];
+}
+
+const CRITERIA_LABELS: Record<string, string> = {
+  manual: "Open — admin picks winners",
+  min_deals: "Min. {n} total deals this month",
+  min_rms_deals: "Min. {n} RMS deals this month",
+  min_kuber_deals: "Min. {n} Kuber deals this month",
+  min_debt_dollars: "Min. ${n} enrolled debt this month",
+  min_calls_today: "Min. {n} calls today",
+  min_conversion: "Min. {n}% Kuber conversion rate",
+};
+
+function criteriaLabel(type: string, value: number): string | null {
+  if (type === "manual") return null;
+  const tpl = CRITERIA_LABELS[type] ?? type;
+  return tpl.replace("{n}", String(value));
 }
 interface LeaderboardUser { userId: string; username: string; plan: string; }
 
@@ -747,14 +764,16 @@ function CompetitionsSection({ competitions, month, adminSecret, onRefresh }: {
   const [editComp, setEditComp]   = useState<Competition | null>(null);
   const [awardComp, setAwardComp] = useState<Competition | null>(null);
   const [users, setUsers]         = useState<LeaderboardUser[]>([]);
-  const [savingName, setSavingName]           = useState("");
-  const [savingDesc, setSavingDesc]           = useState("");
-  const [savingPrizeCents, setSavingPrizeCents] = useState("");
-  const [savingMonth, setSavingMonth]         = useState(month);
-  const [savingActive, setSavingActive]       = useState(true);
-  const [awardUserId, setAwardUserId]         = useState("");
-  const [awardPrizeCents, setAwardPrizeCents] = useState("");
-  const [awardNotes, setAwardNotes]           = useState("");
+  const [savingName, setSavingName]               = useState("");
+  const [savingDesc, setSavingDesc]               = useState("");
+  const [savingPrizeCents, setSavingPrizeCents]   = useState("");
+  const [savingMonth, setSavingMonth]             = useState(month);
+  const [savingActive, setSavingActive]           = useState(true);
+  const [savingCriteriaType, setSavingCriteriaType] = useState("manual");
+  const [savingCriteriaValue, setSavingCriteriaValue] = useState("");
+  const [awardUserId, setAwardUserId]             = useState("");
+  const [awardPrizeCents, setAwardPrizeCents]     = useState("");
+  const [awardNotes, setAwardNotes]               = useState("");
   const [saving, setSaving] = useState(false);
   const [err, setErr]       = useState("");
 
@@ -767,7 +786,10 @@ function CompetitionsSection({ competitions, month, adminSecret, onRefresh }: {
   function resetForm(c?: Competition) {
     setSavingName(c?.name ?? ""); setSavingDesc(c?.description ?? "");
     setSavingPrizeCents(c ? String(c.prizeCents / 100) : "");
-    setSavingMonth(c?.month ?? month); setSavingActive(c?.isActive ?? true); setErr("");
+    setSavingMonth(c?.month ?? month); setSavingActive(c?.isActive ?? true);
+    setSavingCriteriaType(c?.criteriaType ?? "manual");
+    setSavingCriteriaValue(c?.criteriaValue ? String(c.criteriaValue) : "");
+    setErr("");
   }
 
   async function handleSaveComp() {
@@ -776,13 +798,16 @@ function CompetitionsSection({ competitions, month, adminSecret, onRefresh }: {
     const prizeCents = Math.round(parseFloat(savingPrizeCents || "0") * 100);
     setSaving(true); setErr("");
     try {
+      const criteriaValue = parseInt(savingCriteriaValue || "0", 10) || 0;
+      const payload = {
+        name, description: savingDesc, prizeCents, month: savingMonth || null, isActive: savingActive,
+        criteriaType: savingCriteriaType, criteriaValue,
+      };
       if (editComp) {
-        await apiAdminPatch(`/counter/competitions/${editComp.id}`,
-          { name, description: savingDesc, prizeCents, month: savingMonth || null, isActive: savingActive }, adminSecret);
+        await apiAdminPatch(`/counter/competitions/${editComp.id}`, payload, adminSecret);
         setEditComp(null);
       } else {
-        await apiAdminPost("/counter/competitions",
-          { name, description: savingDesc, prizeCents, month: savingMonth || null, isActive: savingActive }, adminSecret);
+        await apiAdminPost("/counter/competitions", payload, adminSecret);
         setAddOpen(false);
       }
       resetForm(); onRefresh();
@@ -834,6 +859,27 @@ function CompetitionsSection({ competitions, month, adminSecret, onRefresh }: {
           <label className="text-[10px] font-bold uppercase tracking-widest text-white/40">Description</label>
           <input value={savingDesc} onChange={(e) => setSavingDesc(e.target.value)} placeholder="Optional details"
             className="bg-[#0f1f38] border border-white/15 rounded-xl px-3 py-2 text-white text-sm placeholder-white/20 focus:outline-none focus:border-yellow-500 transition" />
+        </div>
+        <div className="col-span-2 flex flex-col gap-1">
+          <label className="text-[10px] font-bold uppercase tracking-widest text-white/40">Eligibility Criteria</label>
+          <div className="flex gap-2">
+            <select value={savingCriteriaType} onChange={(e) => setSavingCriteriaType(e.target.value)}
+              className="flex-1 bg-[#0f1f38] border border-white/15 rounded-xl px-3 py-2 text-white text-sm focus:outline-none focus:border-yellow-500 transition">
+              <option value="manual">Open — admin picks winners</option>
+              <option value="min_deals">Min. total deals</option>
+              <option value="min_rms_deals">Min. RMS deals</option>
+              <option value="min_kuber_deals">Min. Kuber deals</option>
+              <option value="min_debt_dollars">Min. enrolled debt ($)</option>
+              <option value="min_calls_today">Min. calls today</option>
+              <option value="min_conversion">Min. Kuber conversion (%)</option>
+            </select>
+            {savingCriteriaType !== "manual" && (
+              <input type="number" min={0} value={savingCriteriaValue}
+                onChange={(e) => setSavingCriteriaValue(e.target.value)}
+                placeholder="0"
+                className="w-24 bg-[#0f1f38] border border-white/15 rounded-xl px-3 py-2 text-white text-sm placeholder-white/20 focus:outline-none focus:border-yellow-500 transition" />
+            )}
+          </div>
         </div>
         <label className="col-span-2 flex items-center gap-2 cursor-pointer select-none">
           <input type="checkbox" checked={savingActive} onChange={(e) => setSavingActive(e.target.checked)} className="accent-yellow-500" />
@@ -921,9 +967,14 @@ function CompetitionsSection({ competitions, month, adminSecret, onRefresh }: {
                     {!comp.isActive && <span className="text-[9px] font-bold uppercase text-white/30 bg-white/8 px-1.5 py-0.5 rounded-full">Ended</span>}
                   </div>
                   {comp.description && <div className="text-white/40 text-xs mt-0.5">{comp.description}</div>}
-                  <div className="flex items-center gap-3 mt-1.5 text-xs">
+                  <div className="flex items-center gap-3 mt-1.5 text-xs flex-wrap">
                     {comp.prizeCents > 0 && <span className="text-yellow-400 font-bold">${(comp.prizeCents / 100).toLocaleString()} prize</span>}
                     {comp.month && <span className="text-white/30">{comp.month}</span>}
+                    {criteriaLabel(comp.criteriaType, comp.criteriaValue) && (
+                      <span className="text-sky-400/70 bg-sky-500/8 border border-sky-500/15 px-2 py-0.5 rounded-full text-[10px] font-semibold">
+                        {criteriaLabel(comp.criteriaType, comp.criteriaValue)}
+                      </span>
+                    )}
                   </div>
                 </div>
                 {isAdmin && (
@@ -1004,6 +1055,7 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
   const [competitions, setCompetitions] = useState<Competition[]>([]);
   const [adminSecret, setAdminSecret] = useState("");
   const [adminUnlocked, setAdminUnlocked] = useState(false);
+  const [adminVerifying, setAdminVerifying] = useState(false);
   const [adminModalOpen, setAdminModalOpen] = useState(false);
   const [adminInput, setAdminInput] = useState("");
   const [adminError, setAdminError] = useState("");
@@ -1019,6 +1071,27 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
   const loadCompetitions = useCallback(() => {
     apiGet(`/counter/competitions?month=${currentMonth()}`).then(setCompetitions).catch(() => {});
   }, []);
+
+  async function handleAdminUnlock() {
+    if (!adminInput.trim()) return;
+    setAdminVerifying(true); setAdminError("");
+    try {
+      const r = await fetch("/api/counter/admin/verify", {
+        headers: { "X-Admin-Secret": adminInput.trim() },
+      });
+      if (r.ok) {
+        setAdminSecret(adminInput.trim());
+        setAdminUnlocked(true);
+        setAdminModalOpen(false);
+      } else {
+        setAdminError("Incorrect admin secret. Please check and try again.");
+      }
+    } catch {
+      setAdminError("Could not connect to server. Please try again.");
+    } finally {
+      setAdminVerifying(false);
+    }
+  }
 
   useEffect(() => {
     apiGet(`/counter/users/${session.id}/today`).then((d) => setToday({ callCount: d.callCount, talkSeconds: d.talkSeconds })).catch(() => {});
@@ -1191,14 +1264,14 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
                 <div className="flex flex-col gap-3">
                   <p className="text-white/35 text-xs">Enter the admin secret to manage competitions.</p>
                   <input type="password" value={adminInput} onChange={(e) => setAdminInput(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === "Enter") { setAdminSecret(adminInput); setAdminUnlocked(true); setAdminModalOpen(false); } }}
+                    onKeyDown={(e) => { if (e.key === "Enter") handleAdminUnlock(); }}
                     placeholder="Admin secret"
                     className="bg-[#0f1f38] border border-white/15 rounded-xl px-3 py-2 text-white text-sm placeholder-white/20 focus:outline-none focus:border-yellow-500 transition" />
                   {adminError && <p className="text-red-400 text-xs">{adminError}</p>}
-                  <button onClick={() => { setAdminSecret(adminInput); setAdminUnlocked(true); setAdminModalOpen(false); }}
-                    disabled={!adminInput.trim()}
+                  <button onClick={handleAdminUnlock}
+                    disabled={!adminInput.trim() || adminVerifying}
                     className="bg-yellow-600 hover:bg-yellow-500 disabled:opacity-40 text-white font-bold rounded-xl py-2.5 text-sm transition">
-                    Unlock Admin
+                    {adminVerifying ? "Verifying…" : "Unlock Admin"}
                   </button>
                 </div>
               )}

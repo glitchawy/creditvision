@@ -8,6 +8,10 @@ export const counterCompetitionsTable = pgTable("counter_competitions", {
   prizeCents: integer("prize_cents").notNull().default(0),
   month: text("month"),
   isActive: boolean("is_active").notNull().default(true),
+  // Eligibility criteria: "manual" | "min_deals" | "min_rms_deals" | "min_kuber_deals"
+  //   | "min_debt_dollars" | "min_calls_today" | "min_conversion"
+  criteriaType: text("criteria_type").notNull().default("manual"),
+  criteriaValue: integer("criteria_value").notNull().default(0),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

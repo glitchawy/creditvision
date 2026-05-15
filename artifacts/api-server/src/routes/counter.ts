@@ -460,11 +460,17 @@ router.get("/counter/leaderboard", async (req, res) => {
 
 /* ─── Competitions ────────────────────────────────────────────── */
 function requireAdmin(req: Request, res: Response): boolean {
-  if (!process.env["SESSION_SECRET"] || req.headers["x-admin-secret"] !== process.env["SESSION_SECRET"]) {
+  const secret = process.env["SESSION_SECRET"];
+  if (!secret || req.headers["x-admin-secret"] !== secret) {
     res.status(403).json({ error: "Forbidden" }); return false;
   }
   return true;
 }
+
+router.get("/counter/admin/verify", (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  res.json({ ok: true });
+});
 
 router.get("/counter/competitions", async (req, res) => {
   const month = (req.query.month as string) || monthKey();
@@ -488,21 +494,24 @@ router.get("/counter/competitions", async (req, res) => {
 
 router.post("/counter/competitions", async (req, res) => {
   if (!requireAdmin(req, res)) return;
-  const { name, description, prizeCents, month, isActive } = req.body as {
-    name?: string; description?: string; prizeCents?: number; month?: string; isActive?: boolean;
+  const { name, description, prizeCents, month, isActive, criteriaType, criteriaValue } = req.body as {
+    name?: string; description?: string; prizeCents?: number; month?: string;
+    isActive?: boolean; criteriaType?: string; criteriaValue?: number;
   };
   if (!name?.trim()) { res.status(400).json({ error: "name is required" }); return; }
   const [row] = await db.insert(counterCompetitionsTable).values({
     name: name.trim(), description: description?.trim() ?? "",
     prizeCents: prizeCents ?? 0, month: month ?? null, isActive: isActive ?? true,
+    criteriaType: criteriaType ?? "manual", criteriaValue: criteriaValue ?? 0,
   }).returning();
   res.json(row);
 });
 
 router.patch("/counter/competitions/:id", async (req, res) => {
   if (!requireAdmin(req, res)) return;
-  const { name, description, prizeCents, month, isActive } = req.body as {
-    name?: string; description?: string; prizeCents?: number; month?: string | null; isActive?: boolean;
+  const { name, description, prizeCents, month, isActive, criteriaType, criteriaValue } = req.body as {
+    name?: string; description?: string; prizeCents?: number; month?: string | null;
+    isActive?: boolean; criteriaType?: string; criteriaValue?: number;
   };
   const set: Record<string, unknown> = {};
   if (name != null) set["name"] = name.trim();
@@ -510,6 +519,8 @@ router.patch("/counter/competitions/:id", async (req, res) => {
   if (prizeCents != null) set["prizeCents"] = prizeCents;
   if (month !== undefined) set["month"] = month ?? null;
   if (isActive != null) set["isActive"] = isActive;
+  if (criteriaType != null) set["criteriaType"] = criteriaType;
+  if (criteriaValue != null) set["criteriaValue"] = criteriaValue;
   const [row] = await db.update(counterCompetitionsTable).set(set)
     .where(eq(counterCompetitionsTable.id, req.params.id)).returning();
   if (!row) { res.status(404).json({ error: "Not found" }); return; }
