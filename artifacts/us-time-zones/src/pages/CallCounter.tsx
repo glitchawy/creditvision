@@ -3,6 +3,7 @@ import {
   Phone, Plus, Clock, Target, Trash2, TrendingUp,
   LogIn, UserPlus, LogOut, History, ChevronDown, ChevronUp,
   DollarSign, Trophy, CheckCircle, XCircle, AlertCircle, ListChecks, Settings, X,
+  Award, Pencil, Shield,
 } from "lucide-react";
 
 /* ─── Constants ─────────────────────────────────────────────── */
@@ -43,6 +44,17 @@ interface EnrollmentSummary {
   bonus: RmsBonus | KuberBonus;
 }
 
+interface CompetitionAward {
+  id: string; competitionId: string; userId: string; username: string;
+  month: string; prizeCents: number; notes: string; awardedAt: string;
+}
+interface Competition {
+  id: string; name: string; description: string; prizeCents: number;
+  month: string | null; isActive: boolean; createdAt: string;
+  awards: CompetitionAward[];
+}
+interface LeaderboardUser { userId: string; username: string; plan: string; }
+
 /* ─── API helpers ────────────────────────────────────────────── */
 async function apiPost(path: string, body: object) {
   const r = await fetch(`/api${path}`, {
@@ -68,6 +80,28 @@ async function apiGet(path: string) {
 }
 async function apiDelete(path: string) {
   await fetch(`/api${path}`, { method: "DELETE" });
+}
+async function apiAdminPost(path: string, body: object, secret: string) {
+  const r = await fetch(`/api${path}`, {
+    method: "POST", headers: { "Content-Type": "application/json", "X-Admin-Secret": secret },
+    body: JSON.stringify(body),
+  });
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.error ?? "Request failed");
+  return data;
+}
+async function apiAdminPatch(path: string, body: object, secret: string) {
+  const r = await fetch(`/api${path}`, {
+    method: "PATCH", headers: { "Content-Type": "application/json", "X-Admin-Secret": secret },
+    body: JSON.stringify(body),
+  });
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.error ?? "Request failed");
+  return data;
+}
+async function apiAdminDelete(path: string, secret: string) {
+  const r = await fetch(`/api${path}`, { method: "DELETE", headers: { "X-Admin-Secret": secret } });
+  if (!r.ok) { const data = await r.json(); throw new Error(data.error ?? "Request failed"); }
 }
 
 /* ─── Helpers ───────────────────────────────────────────────── */
@@ -704,6 +738,246 @@ function GoalPanel({ today, enrollSummary, session }: { today: TodayStats; enrol
   );
 }
 
+/* ─── Competitions section ───────────────────────────────────── */
+function CompetitionsSection({ competitions, month, adminSecret, onRefresh }: {
+  competitions: Competition[]; month: string; adminSecret: string; onRefresh: () => void;
+}) {
+  const isAdmin = !!adminSecret;
+  const [addOpen, setAddOpen]     = useState(false);
+  const [editComp, setEditComp]   = useState<Competition | null>(null);
+  const [awardComp, setAwardComp] = useState<Competition | null>(null);
+  const [users, setUsers]         = useState<LeaderboardUser[]>([]);
+  const [savingName, setSavingName]           = useState("");
+  const [savingDesc, setSavingDesc]           = useState("");
+  const [savingPrizeCents, setSavingPrizeCents] = useState("");
+  const [savingMonth, setSavingMonth]         = useState(month);
+  const [savingActive, setSavingActive]       = useState(true);
+  const [awardUserId, setAwardUserId]         = useState("");
+  const [awardPrizeCents, setAwardPrizeCents] = useState("");
+  const [awardNotes, setAwardNotes]           = useState("");
+  const [saving, setSaving] = useState(false);
+  const [err, setErr]       = useState("");
+
+  useEffect(() => {
+    if (isAdmin && users.length === 0) {
+      apiGet("/counter/leaderboard").then((d: LeaderboardUser[]) => setUsers(d)).catch(() => {});
+    }
+  }, [isAdmin]);
+
+  function resetForm(c?: Competition) {
+    setSavingName(c?.name ?? ""); setSavingDesc(c?.description ?? "");
+    setSavingPrizeCents(c ? String(c.prizeCents / 100) : "");
+    setSavingMonth(c?.month ?? month); setSavingActive(c?.isActive ?? true); setErr("");
+  }
+
+  async function handleSaveComp() {
+    const name = savingName.trim();
+    if (!name) { setErr("Name is required"); return; }
+    const prizeCents = Math.round(parseFloat(savingPrizeCents || "0") * 100);
+    setSaving(true); setErr("");
+    try {
+      if (editComp) {
+        await apiAdminPatch(`/counter/competitions/${editComp.id}`,
+          { name, description: savingDesc, prizeCents, month: savingMonth || null, isActive: savingActive }, adminSecret);
+        setEditComp(null);
+      } else {
+        await apiAdminPost("/counter/competitions",
+          { name, description: savingDesc, prizeCents, month: savingMonth || null, isActive: savingActive }, adminSecret);
+        setAddOpen(false);
+      }
+      resetForm(); onRefresh();
+    } catch (e: unknown) { setErr(e instanceof Error ? e.message : "Failed to save"); }
+    finally { setSaving(false); }
+  }
+
+  async function handleDeleteComp(id: string) {
+    if (!confirm("Delete this competition and all its awards?")) return;
+    try { await apiAdminDelete(`/counter/competitions/${id}`, adminSecret); onRefresh(); } catch { /* ignore */ }
+  }
+
+  async function handleAward() {
+    if (!awardComp || !awardUserId || !awardPrizeCents) return;
+    const prizeCents = Math.round(parseFloat(awardPrizeCents) * 100);
+    setSaving(true); setErr("");
+    try {
+      await apiAdminPost(`/counter/competitions/${awardComp.id}/awards`,
+        { userId: awardUserId, month, prizeCents, notes: awardNotes }, adminSecret);
+      setAwardComp(null); setAwardUserId(""); setAwardPrizeCents(""); setAwardNotes(""); onRefresh();
+    } catch (e: unknown) { setErr(e instanceof Error ? e.message : "Failed to award"); }
+    finally { setSaving(false); }
+  }
+
+  async function handleRevoke(awardId: string) {
+    try { await apiAdminDelete(`/counter/competitions/awards/${awardId}`, adminSecret); onRefresh(); } catch { /* ignore */ }
+  }
+
+  const compForm = (
+    <div className="flex flex-col gap-3 bg-white/3 border border-white/10 rounded-xl p-4 mt-2">
+      {err && <p className="text-red-400 text-xs">{err}</p>}
+      <div className="grid grid-cols-2 gap-2">
+        <div className="col-span-2 flex flex-col gap-1">
+          <label className="text-[10px] font-bold uppercase tracking-widest text-white/40">Name *</label>
+          <input value={savingName} onChange={(e) => setSavingName(e.target.value)} placeholder="e.g. First to 10 enrollments"
+            className="bg-[#0f1f38] border border-white/15 rounded-xl px-3 py-2 text-white text-sm placeholder-white/20 focus:outline-none focus:border-yellow-500 transition" />
+        </div>
+        <div className="flex flex-col gap-1">
+          <label className="text-[10px] font-bold uppercase tracking-widest text-white/40">Prize ($)</label>
+          <input type="number" min={0} value={savingPrizeCents} onChange={(e) => setSavingPrizeCents(e.target.value)} placeholder="500"
+            className="bg-[#0f1f38] border border-white/15 rounded-xl px-3 py-2 text-white text-sm placeholder-white/20 focus:outline-none focus:border-yellow-500 transition" />
+        </div>
+        <div className="flex flex-col gap-1">
+          <label className="text-[10px] font-bold uppercase tracking-widest text-white/40">Month</label>
+          <input type="month" value={savingMonth} onChange={(e) => setSavingMonth(e.target.value)}
+            className="bg-[#0f1f38] border border-white/15 rounded-xl px-3 py-2 text-white/70 text-sm focus:outline-none focus:border-yellow-500 transition [color-scheme:dark]" />
+        </div>
+        <div className="col-span-2 flex flex-col gap-1">
+          <label className="text-[10px] font-bold uppercase tracking-widest text-white/40">Description</label>
+          <input value={savingDesc} onChange={(e) => setSavingDesc(e.target.value)} placeholder="Optional details"
+            className="bg-[#0f1f38] border border-white/15 rounded-xl px-3 py-2 text-white text-sm placeholder-white/20 focus:outline-none focus:border-yellow-500 transition" />
+        </div>
+        <label className="col-span-2 flex items-center gap-2 cursor-pointer select-none">
+          <input type="checkbox" checked={savingActive} onChange={(e) => setSavingActive(e.target.checked)} className="accent-yellow-500" />
+          <span className="text-sm text-white/60">Active (visible to all)</span>
+        </label>
+      </div>
+      <div className="flex gap-2">
+        <button onClick={handleSaveComp} disabled={saving}
+          className="flex-1 bg-yellow-600 hover:bg-yellow-500 disabled:opacity-40 text-white font-bold py-2 rounded-xl text-sm transition">
+          {saving ? "Saving…" : editComp ? "Update" : "Create"}
+        </button>
+        <button onClick={() => { setAddOpen(false); setEditComp(null); resetForm(); }}
+          className="px-4 py-2 rounded-xl text-white/40 hover:text-white/70 hover:bg-white/5 text-sm transition">Cancel</button>
+      </div>
+    </div>
+  );
+
+  const awardForm = awardComp && (
+    <div className="flex flex-col gap-3 bg-amber-500/5 border border-amber-500/20 rounded-xl p-4 mt-2">
+      <div className="text-xs font-bold text-amber-400/80 uppercase tracking-widest">Award for: {awardComp.name}</div>
+      {err && <p className="text-red-400 text-xs">{err}</p>}
+      <div className="grid grid-cols-2 gap-2">
+        <div className="col-span-2 flex flex-col gap-1">
+          <label className="text-[10px] font-bold uppercase tracking-widest text-white/40">User</label>
+          <select value={awardUserId} onChange={(e) => setAwardUserId(e.target.value)}
+            className="bg-[#0f1f38] border border-white/15 rounded-xl px-3 py-2 text-white text-sm focus:outline-none focus:border-amber-500 transition">
+            <option value="">Select user…</option>
+            {users.map((u) => <option key={u.userId} value={u.userId}>@{u.username} ({u.plan})</option>)}
+          </select>
+        </div>
+        <div className="flex flex-col gap-1">
+          <label className="text-[10px] font-bold uppercase tracking-widest text-white/40">Prize ($)</label>
+          <input type="number" min={0} value={awardPrizeCents} onChange={(e) => setAwardPrizeCents(e.target.value)}
+            placeholder={awardComp.prizeCents > 0 ? String(awardComp.prizeCents / 100) : "0"}
+            className="bg-[#0f1f38] border border-white/15 rounded-xl px-3 py-2 text-white text-sm placeholder-white/20 focus:outline-none focus:border-amber-500 transition" />
+        </div>
+        <div className="flex flex-col gap-1">
+          <label className="text-[10px] font-bold uppercase tracking-widest text-white/40">Note</label>
+          <input value={awardNotes} onChange={(e) => setAwardNotes(e.target.value)} placeholder="e.g. 1st place"
+            className="bg-[#0f1f38] border border-white/15 rounded-xl px-3 py-2 text-white text-sm placeholder-white/20 focus:outline-none focus:border-amber-500 transition" />
+        </div>
+      </div>
+      <div className="flex gap-2">
+        <button onClick={handleAward} disabled={saving || !awardUserId || !awardPrizeCents}
+          className="flex-1 bg-amber-600 hover:bg-amber-500 disabled:opacity-40 text-white font-bold py-2 rounded-xl text-sm transition">
+          {saving ? "Awarding…" : "Award Prize"}
+        </button>
+        <button onClick={() => { setAwardComp(null); setErr(""); }}
+          className="px-4 py-2 rounded-xl text-white/40 hover:text-white/70 hover:bg-white/5 text-sm transition">Cancel</button>
+      </div>
+    </div>
+  );
+
+  const activeComps   = competitions.filter((c) => c.isActive);
+  const inactiveComps = competitions.filter((c) => !c.isActive);
+
+  return (
+    <section className="bg-[#0d1b30] border border-white/8 rounded-2xl p-6 flex flex-col gap-4">
+      <div className="flex items-center justify-between">
+        <div className="text-xs font-bold text-white/40 uppercase tracking-widest flex items-center gap-2">
+          <Award className="w-3.5 h-3.5 text-yellow-400" /> Competitions
+        </div>
+        {isAdmin && !addOpen && !editComp && (
+          <button onClick={() => { setAddOpen(true); resetForm(); }}
+            className="flex items-center gap-1.5 text-xs font-bold bg-yellow-500/10 text-yellow-400 hover:bg-yellow-500/20 border border-yellow-500/20 px-3 py-1.5 rounded-xl transition">
+            <Plus className="w-3 h-3" /> Add Competition
+          </button>
+        )}
+      </div>
+
+      {isAdmin && addOpen && !editComp && compForm}
+
+      {competitions.length === 0 && !addOpen && (
+        <div className="text-white/25 text-sm text-center py-2">No competitions this month.</div>
+      )}
+
+      {[...activeComps, ...inactiveComps].map((comp) => (
+        <div key={comp.id} className={`rounded-xl border p-4 flex flex-col gap-3 ${comp.isActive ? "bg-yellow-900/6 border-yellow-500/20" : "bg-white/2 border-white/6 opacity-55"}`}>
+          {editComp?.id === comp.id ? compForm : (
+            <>
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex flex-col gap-0.5">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-bold text-white text-sm">{comp.name}</span>
+                    {!comp.isActive && <span className="text-[9px] font-bold uppercase text-white/30 bg-white/8 px-1.5 py-0.5 rounded-full">Ended</span>}
+                  </div>
+                  {comp.description && <div className="text-white/40 text-xs mt-0.5">{comp.description}</div>}
+                  <div className="flex items-center gap-3 mt-1.5 text-xs">
+                    {comp.prizeCents > 0 && <span className="text-yellow-400 font-bold">${(comp.prizeCents / 100).toLocaleString()} prize</span>}
+                    {comp.month && <span className="text-white/30">{comp.month}</span>}
+                  </div>
+                </div>
+                {isAdmin && (
+                  <div className="flex gap-1 flex-shrink-0">
+                    <button onClick={() => { setEditComp(comp); setAddOpen(false); resetForm(comp); }}
+                      className="text-white/30 hover:text-white/70 p-1.5 rounded-lg hover:bg-white/5 transition">
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    <button onClick={() => handleDeleteComp(comp.id)}
+                      className="text-white/30 hover:text-red-400 p-1.5 rounded-lg hover:bg-white/5 transition">
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {comp.awards.length > 0 && (
+                <div className="flex flex-col gap-1.5">
+                  <div className="text-[10px] text-white/30 uppercase tracking-wider font-semibold">Winners</div>
+                  {comp.awards.map((award, i) => (
+                    <div key={award.id} className="flex items-center justify-between bg-yellow-500/6 border border-yellow-500/15 rounded-lg px-3 py-2">
+                      <div className="flex items-center gap-2">
+                        <span className="text-yellow-400/60 text-xs font-bold">#{i + 1}</span>
+                        <span className="text-white/80 text-sm font-semibold">@{award.username}</span>
+                        {award.notes && <span className="text-white/35 text-xs">— {award.notes}</span>}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-yellow-400 font-bold text-sm">${(award.prizeCents / 100).toLocaleString()}</span>
+                        {isAdmin && (
+                          <button onClick={() => handleRevoke(award.id)} className="text-white/20 hover:text-red-400 transition p-1 rounded">
+                            <X className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {isAdmin && comp.isActive && awardComp?.id !== comp.id && (
+                <button onClick={() => { setAwardComp(comp); setAwardPrizeCents(comp.prizeCents > 0 ? String(comp.prizeCents / 100) : ""); setErr(""); }}
+                  className="self-start flex items-center gap-1.5 text-xs text-amber-400/70 hover:text-amber-300 hover:bg-amber-500/8 border border-amber-500/15 px-3 py-1.5 rounded-xl transition">
+                  <Trophy className="w-3 h-3" /> Award Prize
+                </button>
+              )}
+              {awardComp?.id === comp.id && awardForm}
+            </>
+          )}
+        </div>
+      ))}
+    </section>
+  );
+}
+
 /* ─── Main counter app ───────────────────────────────────────── */
 function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; onLogout: () => void; onSessionUpdate: (s: Session) => void }) {
   const [today, setToday] = useState<TodayStats>({ callCount: 0, talkSeconds: 0 });
@@ -726,6 +1000,13 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
   const [editCurPass, setEditCurPass] = useState("");
   const [editError, setEditError] = useState("");
   const [editSaving, setEditSaving] = useState(false);
+  const [callBulkInput, setCallBulkInput] = useState("");
+  const [competitions, setCompetitions] = useState<Competition[]>([]);
+  const [adminSecret, setAdminSecret] = useState("");
+  const [adminUnlocked, setAdminUnlocked] = useState(false);
+  const [adminModalOpen, setAdminModalOpen] = useState(false);
+  const [adminInput, setAdminInput] = useState("");
+  const [adminError, setAdminError] = useState("");
   const syncTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const todayRef  = useRef<TodayStats>({ callCount: 0, talkSeconds: 0 });
 
@@ -735,11 +1016,16 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
     apiGet(`/counter/users/${session.id}/enrollments?month=${currentMonth()}`).then(setEnrollSummary).catch(() => {});
   }, [session.id]);
 
+  const loadCompetitions = useCallback(() => {
+    apiGet(`/counter/competitions?month=${currentMonth()}`).then(setCompetitions).catch(() => {});
+  }, []);
+
   useEffect(() => {
     apiGet(`/counter/users/${session.id}/today`).then((d) => setToday({ callCount: d.callCount, talkSeconds: d.talkSeconds })).catch(() => {});
     apiGet(`/counter/users/${session.id}/history`).then(setHistory).catch(() => {});
     loadEnrollments();
-  }, [session.id, loadEnrollments]);
+    loadCompetitions();
+  }, [session.id, loadEnrollments, loadCompetitions]);
 
   useEffect(() => { todayRef.current = today; }, [today]);
 
@@ -863,6 +1149,11 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
             </p>
           </div>
           <div className="flex items-center gap-2">
+            <button onClick={() => { setAdminModalOpen(true); setAdminInput(""); setAdminError(""); }}
+              title={adminUnlocked ? "Admin mode active" : "Admin login"}
+              className={`flex items-center gap-1.5 text-xs transition px-3 py-2 rounded-lg hover:bg-white/8 ${adminUnlocked ? "text-yellow-400/70 hover:text-yellow-300" : "text-white/20 hover:text-white/50"}`}>
+              <Shield className="w-3.5 h-3.5" />
+            </button>
             <button onClick={() => { setEditOpen(true); setEditError(""); setEditNewUser(""); setEditNewPass(""); setEditCurPass(""); }}
               className="flex items-center gap-1.5 text-xs text-white/30 hover:text-white/70 transition px-3 py-2 rounded-lg hover:bg-white/8">
               <Settings className="w-3.5 h-3.5" />
@@ -872,6 +1163,48 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
             </button>
           </div>
         </div>
+
+        {/* Admin unlock modal */}
+        {adminModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm px-4">
+            <div className="bg-[#0d1b30] border border-white/10 rounded-2xl p-6 w-full max-w-sm flex flex-col gap-4 shadow-2xl">
+              <div className="flex items-center justify-between">
+                <h2 className="font-extrabold text-base text-white flex items-center gap-2">
+                  <Shield className="w-4 h-4 text-yellow-400" />
+                  {adminUnlocked ? "Admin Mode Active" : "Admin Login"}
+                </h2>
+                <button onClick={() => setAdminModalOpen(false)} className="text-white/30 hover:text-white/70 transition">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              {adminUnlocked ? (
+                <div className="flex flex-col gap-3">
+                  <p className="text-green-400 text-sm flex items-center gap-2">
+                    <CheckCircle className="w-4 h-4" /> Admin mode is active
+                  </p>
+                  <button onClick={() => { setAdminUnlocked(false); setAdminSecret(""); setAdminModalOpen(false); }}
+                    className="bg-red-900/40 hover:bg-red-900/60 border border-red-500/20 text-red-400 font-bold rounded-xl py-2.5 text-sm transition">
+                    Lock Admin Mode
+                  </button>
+                </div>
+              ) : (
+                <div className="flex flex-col gap-3">
+                  <p className="text-white/35 text-xs">Enter the admin secret to manage competitions.</p>
+                  <input type="password" value={adminInput} onChange={(e) => setAdminInput(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === "Enter") { setAdminSecret(adminInput); setAdminUnlocked(true); setAdminModalOpen(false); } }}
+                    placeholder="Admin secret"
+                    className="bg-[#0f1f38] border border-white/15 rounded-xl px-3 py-2 text-white text-sm placeholder-white/20 focus:outline-none focus:border-yellow-500 transition" />
+                  {adminError && <p className="text-red-400 text-xs">{adminError}</p>}
+                  <button onClick={() => { setAdminSecret(adminInput); setAdminUnlocked(true); setAdminModalOpen(false); }}
+                    disabled={!adminInput.trim()}
+                    className="bg-yellow-600 hover:bg-yellow-500 disabled:opacity-40 text-white font-bold rounded-xl py-2.5 text-sm transition">
+                    Unlock Admin
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* Edit credentials modal */}
         {editOpen && (
@@ -963,6 +1296,16 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
               className="w-full bg-sky-600 hover:bg-sky-500 active:bg-sky-700 text-white font-bold py-3 rounded-xl transition flex items-center justify-center gap-2 text-sm">
               <Plus className="w-4 h-4" /> I took a call
             </button>
+            <form onSubmit={(e) => { e.preventDefault(); const n = parseInt(callBulkInput); if (n > 0) { updateCalls(n); setCallBulkInput(""); } }}
+              className="flex gap-1.5 w-full">
+              <input type="number" min={1} placeholder="Add # calls…" value={callBulkInput}
+                onChange={(e) => setCallBulkInput(e.target.value)}
+                className="flex-1 bg-[#0f1f38] border border-white/10 rounded-lg px-3 py-2 text-white text-sm text-center placeholder-white/20 focus:outline-none focus:border-sky-500 transition tabular-nums" />
+              <button type="submit" disabled={!callBulkInput || parseInt(callBulkInput) <= 0}
+                className="bg-sky-600/70 hover:bg-sky-600 disabled:opacity-30 text-white font-bold px-3 py-2 rounded-lg transition text-xs whitespace-nowrap">
+                Add
+              </button>
+            </form>
             {today.callCount > 0 && (
               <button onClick={() => updateCalls(-1)} className="text-white/20 hover:text-white/50 text-xs transition">undo last</button>
             )}
@@ -1160,7 +1503,15 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
         {/* ── Section 4: Bonus calculator ───────────────────────── */}
         {enrollSummary && <BonusCard summary={enrollSummary} />}
 
-        {/* ── Section 4b: Bonus structure reference ─────────────── */}
+        {/* ── Section 4b: Competitions ───────────────────────────── */}
+        <CompetitionsSection
+          competitions={competitions}
+          month={currentMonth()}
+          adminSecret={adminUnlocked ? adminSecret : ""}
+          onRefresh={loadCompetitions}
+        />
+
+        {/* ── Section 4c: Bonus structure reference ─────────────── */}
         <BonusStructureCard plan={session.plan} />
 
         {/* ── Section 5: Daily history ──────────────────────────── */}

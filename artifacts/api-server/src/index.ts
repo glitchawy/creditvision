@@ -29,6 +29,29 @@ async function runStartupMigrations() {
         FOR EACH ROW EXECUTE FUNCTION auto_hash_password()
     `);
     logger.info("Password auto-hash trigger installed");
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS counter_competitions (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        name TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        prize_cents INTEGER NOT NULL DEFAULT 0,
+        month TEXT,
+        is_active BOOLEAN NOT NULL DEFAULT TRUE,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS counter_competition_awards (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        competition_id UUID NOT NULL REFERENCES counter_competitions(id) ON DELETE CASCADE,
+        user_id UUID NOT NULL REFERENCES counter_users(id) ON DELETE CASCADE,
+        month TEXT NOT NULL,
+        prize_cents INTEGER NOT NULL,
+        notes TEXT NOT NULL DEFAULT '',
+        awarded_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+    logger.info("Competition tables ready");
   } catch (err) {
     logger.warn({ err }, "Startup migration warning (non-fatal)");
   }

@@ -1,4 +1,5 @@
 import { Router } from "express";
+import type { Request, Response } from "express";
 import { eq, and, desc } from "drizzle-orm";
 import { scrypt, timingSafeEqual } from "crypto";
 import { promisify } from "util";
@@ -9,6 +10,8 @@ import {
   counterDailyStatsTable,
   counterEnrollmentsTable,
   counterMonthlyLeadsTable,
+  counterCompetitionsTable,
+  counterCompetitionAwardsTable,
 } from "@workspace/db";
 
 const scryptAsync = promisify(scrypt);
@@ -31,7 +34,23 @@ async function verifyPassword(p: string, stored: string): Promise<boolean> {
   return hashBuf.length === derivedBuf.length && timingSafeEqual(hashBuf, derivedBuf);
 }
 
-function todayKey(): string { return new Date().toLocaleDateString("en-CA"); }
+function todayKey(): string {
+  // Work day resets at 10:00 AM Eastern (handles DST automatically)
+  const now = new Date();
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/New_York",
+    year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", hour12: false,
+  }).formatToParts(now);
+  const p = Object.fromEntries(parts.map((x) => [x.type, x.value]));
+  let date = `${p["year"]}-${p["month"]}-${p["day"]}`;
+  if (parseInt(p["hour"] ?? "10") < 10) {
+    const d = new Date(`${date}T12:00:00`);
+    d.setDate(d.getDate() - 1);
+    date = d.toLocaleDateString("en-CA");
+  }
+  return date;
+}
 function monthKey(): string { return todayKey().slice(0, 7); }
 
 const DAILY_CALL_MIN  = 100;
@@ -360,8 +379,18 @@ router.get("/counter/leaderboard", async (req, res) => {
   const month = (req.query.month as string) || monthKey();
   const today = todayKey();
 
-  const users = await db.select({ id: counterUsersTable.id, username: counterUsersTable.username, plan: counterUsersTable.plan })
-    .from(counterUsersTable);
+  const [users, allCompAwards] = await Promise.all([
+    db.select({ id: counterUsersTable.id, username: counterUsersTable.username, plan: counterUsersTable.plan })
+      .from(counterUsersTable),
+    db.select().from(counterCompetitionAwardsTable)
+      .where(eq(counterCompetitionAwardsTable.month, month)),
+  ]);
+
+  // Build userId -> total competition bonus cents map
+  const compBonusMap = new Map<string, number>();
+  for (const award of allCompAwards) {
+    compBonusMap.set(award.userId, (compBonusMap.get(award.userId) ?? 0) + award.prizeCents);
+  }
 
   const entries = await Promise.all(users.map(async (user) => {
     const [todayStats, enrollments, leadsRow] = await Promise.all([
@@ -388,12 +417,13 @@ router.get("/counter/leaderboard", async (req, res) => {
     const totalDebtCents = rmsEnrollments.reduce((s, e) => s + e.enrolledAmountCents, 0);
     const rmsF5          = final5DayCount(rmsEnrollments);
     const kuberF5        = final5DayCount(kuberEnrollments);
-
     const kuberDebtCents = kuberEnrollments.reduce((s, e) => s + e.enrolledAmountCents, 0);
 
-    const rmsBonus   = (plan === "RMS"   || plan === "Both") ? calcRmsBonus(rmsEnrollments.length, totalDebtCents, rmsF5, calls, talk)        : null;
+    const rmsBonus   = (plan === "RMS"   || plan === "Both") ? calcRmsBonus(rmsEnrollments.length, totalDebtCents, rmsF5, calls, talk)           : null;
     const kuberBonus = (plan === "Kuber" || plan === "Both") ? calcKuberBonus(kuberEnrollments.length, leadsAssigned, kuberF5, calls, talk) : null;
     const primary    = rmsBonus ?? kuberBonus!;
+
+    const competitionBonusCents = compBonusMap.get(user.id) ?? 0;
 
     return {
       userId: user.id,
@@ -408,7 +438,8 @@ router.get("/counter/leaderboard", async (req, res) => {
       kuberEnrolledDebtCents: kuberDebtCents,
       monthEnrolledDebtCents: totalDebtCents + kuberDebtCents,
       leadsAssigned,
-      estimatedBonus: (rmsBonus?.total ?? 0) + (kuberBonus?.total ?? 0),
+      estimatedBonus: (rmsBonus?.total ?? 0) + (kuberBonus?.total ?? 0) + competitionBonusCents / 100,
+      competitionBonusCents,
       bonusEligible: primary.eligible,
       monthlyMet: primary.monthlyMet,
       todayActivityMet: primary.todayActivityMet,
@@ -425,6 +456,91 @@ router.get("/counter/leaderboard", async (req, res) => {
   );
 
   res.json(entries.map((e, i) => ({ ...e, rank: i + 1 })));
+});
+
+/* ─── Competitions ────────────────────────────────────────────── */
+function requireAdmin(req: Request, res: Response): boolean {
+  if (!process.env["SESSION_SECRET"] || req.headers["x-admin-secret"] !== process.env["SESSION_SECRET"]) {
+    res.status(403).json({ error: "Forbidden" }); return false;
+  }
+  return true;
+}
+
+router.get("/counter/competitions", async (req, res) => {
+  const month = (req.query.month as string) || monthKey();
+  const [competitions, awards] = await Promise.all([
+    db.select().from(counterCompetitionsTable).orderBy(desc(counterCompetitionsTable.createdAt)),
+    db.select({
+      id: counterCompetitionAwardsTable.id,
+      competitionId: counterCompetitionAwardsTable.competitionId,
+      userId: counterCompetitionAwardsTable.userId,
+      username: counterUsersTable.username,
+      month: counterCompetitionAwardsTable.month,
+      prizeCents: counterCompetitionAwardsTable.prizeCents,
+      notes: counterCompetitionAwardsTable.notes,
+      awardedAt: counterCompetitionAwardsTable.awardedAt,
+    }).from(counterCompetitionAwardsTable)
+      .innerJoin(counterUsersTable, eq(counterCompetitionAwardsTable.userId, counterUsersTable.id))
+      .where(eq(counterCompetitionAwardsTable.month, month)),
+  ]);
+  res.json(competitions.map((c) => ({ ...c, awards: awards.filter((a) => a.competitionId === c.id) })));
+});
+
+router.post("/counter/competitions", async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const { name, description, prizeCents, month, isActive } = req.body as {
+    name?: string; description?: string; prizeCents?: number; month?: string; isActive?: boolean;
+  };
+  if (!name?.trim()) { res.status(400).json({ error: "name is required" }); return; }
+  const [row] = await db.insert(counterCompetitionsTable).values({
+    name: name.trim(), description: description?.trim() ?? "",
+    prizeCents: prizeCents ?? 0, month: month ?? null, isActive: isActive ?? true,
+  }).returning();
+  res.json(row);
+});
+
+router.patch("/counter/competitions/:id", async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const { name, description, prizeCents, month, isActive } = req.body as {
+    name?: string; description?: string; prizeCents?: number; month?: string | null; isActive?: boolean;
+  };
+  const set: Record<string, unknown> = {};
+  if (name != null) set["name"] = name.trim();
+  if (description != null) set["description"] = description.trim();
+  if (prizeCents != null) set["prizeCents"] = prizeCents;
+  if (month !== undefined) set["month"] = month ?? null;
+  if (isActive != null) set["isActive"] = isActive;
+  const [row] = await db.update(counterCompetitionsTable).set(set)
+    .where(eq(counterCompetitionsTable.id, req.params.id)).returning();
+  if (!row) { res.status(404).json({ error: "Not found" }); return; }
+  res.json(row);
+});
+
+router.delete("/counter/competitions/:id", async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  await db.delete(counterCompetitionsTable).where(eq(counterCompetitionsTable.id, req.params.id));
+  res.json({ ok: true });
+});
+
+router.post("/counter/competitions/:id/awards", async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const { userId, month, prizeCents, notes } = req.body as {
+    userId?: string; month?: string; prizeCents?: number; notes?: string;
+  };
+  if (!userId || !month || prizeCents == null) {
+    res.status(400).json({ error: "userId, month, and prizeCents are required" }); return;
+  }
+  const [row] = await db.insert(counterCompetitionAwardsTable)
+    .values({ competitionId: req.params.id, userId, month, prizeCents, notes: notes ?? "" })
+    .returning();
+  res.json(row);
+});
+
+router.delete("/counter/competitions/awards/:awardId", async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  await db.delete(counterCompetitionAwardsTable)
+    .where(eq(counterCompetitionAwardsTable.id, req.params.awardId));
+  res.json({ ok: true });
 });
 
 export default router;
