@@ -1195,6 +1195,8 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
   const [hours, setHours] = useState("0"), [minutes, setMinutes] = useState("0"), [seconds, setSeconds] = useState("0");
   const [shake, setShake] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [confirmResetCalls, setConfirmResetCalls] = useState(false);
+  const [confirmResetTalk, setConfirmResetTalk] = useState(false);
   const [leadsInput, setLeadsInput] = useState("");
   const [leadsSaving, setLeadsSaving] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
@@ -1283,6 +1285,25 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
       return next;
     });
     if (delta > 0) { setShake(true); setTimeout(() => setShake(false), 400); }
+  }
+
+  function resetCalls() {
+    setToday((prev) => {
+      const next = { ...prev, callCount: 0 };
+      syncToServer(next.callCount, next.talkSeconds);
+      return next;
+    });
+    setConfirmResetCalls(false);
+  }
+
+  function resetTalkTime() {
+    setEntries([]);
+    setToday((prev) => {
+      const next = { ...prev, talkSeconds: 0 };
+      syncToServer(next.callCount, next.talkSeconds);
+      return next;
+    });
+    setConfirmResetTalk(false);
   }
 
   function logTalkTime(e: React.FormEvent) {
@@ -1532,7 +1553,18 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
               </button>
             </form>
             {today.callCount > 0 && (
-              <button onClick={() => updateCalls(-1)} className="text-white/20 hover:text-white/50 text-xs transition">undo last</button>
+              <div className="flex items-center gap-3">
+                <button onClick={() => updateCalls(-1)} className="text-white/20 hover:text-white/50 text-xs transition">undo last</button>
+                <span className="text-white/10">·</span>
+                {confirmResetCalls ? (
+                  <span className="flex items-center gap-1.5">
+                    <button onClick={resetCalls} className="text-red-400 hover:text-red-300 text-xs font-bold transition">Confirm reset</button>
+                    <button onClick={() => setConfirmResetCalls(false)} className="text-white/20 hover:text-white/40 text-xs transition">cancel</button>
+                  </span>
+                ) : (
+                  <button onClick={() => setConfirmResetCalls(true)} className="text-white/20 hover:text-red-400/60 text-xs transition">reset to 0</button>
+                )}
+              </div>
             )}
           </div>
 
@@ -1557,6 +1589,16 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
               <Target className="w-3.5 h-3.5 text-white/25" />
               {fmtDuration(today.talkSeconds)} <span className="text-white/20 ml-1">/ 2h 30m</span>
             </div>
+            {today.talkSeconds > 0 && (
+              confirmResetTalk ? (
+                <span className="flex items-center gap-1.5">
+                  <button onClick={resetTalkTime} className="text-red-400 hover:text-red-300 text-xs font-bold transition">Confirm reset</button>
+                  <button onClick={() => setConfirmResetTalk(false)} className="text-white/20 hover:text-white/40 text-xs transition">cancel</button>
+                </span>
+              ) : (
+                <button onClick={() => setConfirmResetTalk(true)} className="text-white/20 hover:text-red-400/60 text-xs transition">reset to 0</button>
+              )
+            )}
           </div>
         </div>
 
