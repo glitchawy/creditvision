@@ -52,7 +52,7 @@ self.addEventListener("message", async (e: MessageEvent) => {
     try {
       transcriber = await pipeline(
         "automatic-speech-recognition",
-        "Xenova/whisper-tiny.en",
+        "Xenova/whisper-base.en",
         {
           progress_callback: (p: AnyT) => {
             self.postMessage({

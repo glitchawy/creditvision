@@ -156,7 +156,7 @@ export default function SpeechTools() {
     mr.start();
     cxTimer.current = setTimeout(() => {
       if (mr.state === "recording") mr.stop();
-    }, 2000);
+    }, 5000);
   }, []);
 
   /* ── Stop everything ────────────────────────────────────────── */
@@ -242,10 +242,22 @@ export default function SpeechTools() {
           "Next time check 'Share system audio' at the bottom of the share dialog."
         );
       } else {
+        // Pre-resample to 16 kHz via AudioContext so MediaRecorder captures
+        // audio already at Whisper's expected sample rate — no decode-time
+        // resampling artifacts.
+        const resampleCtx = new AudioContext({ sampleRate: 16000 });
+        const src = resampleCtx.createMediaStreamSource(new MediaStream(audioTracks));
+        const dst = resampleCtx.createMediaStreamDestination();
+        src.connect(dst);
+        // Stash so we can close it on stopAll
+        (displayStream.current as AnyT)._resampleCtx = resampleCtx;
+
         setCxActive(true);
-        const audioStream = new MediaStream(audioTracks);
-        startCxCycle(audioStream);
-        audioTracks[0].addEventListener("ended", () => { setCxActive(false); });
+        startCxCycle(dst.stream);
+        audioTracks[0].addEventListener("ended", () => {
+          setCxActive(false);
+          resampleCtx.close();
+        });
       }
     } catch {
       setCallError(
@@ -404,7 +416,7 @@ export default function SpeechTools() {
               <div className="flex items-center justify-between text-xs">
                 <span className="text-amber-300/70 flex items-center gap-1.5">
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  Downloading speech AI model (one-time, ~40 MB) — cached after first load
+                  Downloading speech AI model (one-time, ~140 MB) — cached after first load
                 </span>
                 <span className="text-amber-400 font-bold tabular-nums">{modelProgress}%</span>
               </div>
@@ -504,7 +516,7 @@ export default function SpeechTools() {
                 ) : (
                   <p className="text-white/20 text-sm italic">
                     {cxActive
-                      ? "Transcribing… (~2 s chunks)"
+                      ? "Transcribing… (~5 s chunks)"
                       : callActive
                         ? "Share system audio to transcribe the customer"
                         : "Customer words will appear here"}
