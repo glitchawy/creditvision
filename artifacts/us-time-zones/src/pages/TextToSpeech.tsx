@@ -88,6 +88,7 @@ export default function SpeechTools() {
   const [youFinal, setYouFinal]         = useState("");
   const [youInterim, setYouInterim]     = useState("");
   const [cxFinal, setCxFinal]           = useState("");
+  const [cxPartial, setCxPartial]       = useState(""); // streaming token preview
   const [callError, setCallError]       = useState("");
   const [cxActive, setCxActive]         = useState(false);
   const [copied, setCopied]             = useState(false);
@@ -124,9 +125,19 @@ export default function SpeechTools() {
       } else if (type === "ready") {
         setModelStatus("ready");
         setModelProgress(100);
-      } else if (type === "result" && text) {
+      } else if (type === "partial" && text) {
+        // Streaming token preview — shown in lighter colour while Whisper is still generating
         const clean = text.trim();
-        if (clean) setCxFinal(p => p + clean + " ");
+        if (clean) setCxPartial(clean);
+      } else if (type === "result" && text) {
+        // Chunk finished — commit to final and clear partial
+        const clean = text.trim();
+        if (clean) {
+          setCxFinal(p => p + clean + " ");
+          setCxPartial("");
+        } else {
+          setCxPartial("");
+        }
       } else if (type === "error" && !error?.includes("transcribe")) {
         setModelStatus("error");
         setModelLoadError(error ?? "Unknown error");
@@ -139,7 +150,7 @@ export default function SpeechTools() {
     return () => { w.terminate(); };
   }, []);
 
-  /* ── Recording cycle (5-second chunks → Whisper) ──────────── */
+  /* ── Recording cycle (2-second chunks → Whisper, overlapped) ─ */
   const startRecordingCycle = useCallback((stream: MediaStream) => {
     if (!callActiveRef.current) return;
 
@@ -151,25 +162,29 @@ export default function SpeechTools() {
     const chunks: Blob[] = [];
 
     mr.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
-    mr.onstop = async () => {
-      if (chunks.length > 0 && callActiveRef.current) {
-        const blob  = new Blob(chunks, { type: mimeType });
-        const f32   = await blobToFloat32(blob);
-        if (f32 && whisperWorker.current && callActiveRef.current) {
-          const copy = new Float32Array(f32); // copy before transfer
-          whisperWorker.current.postMessage(
-            { type: "transcribe", audio: copy, id: Date.now() },
-            [copy.buffer]
-          );
-        }
-      }
+    mr.onstop = () => {
+      // Start next cycle immediately — don't wait for Whisper to finish
       if (callActiveRef.current) startRecordingCycle(stream);
+
+      // Transcribe the just-finished chunk in parallel
+      if (chunks.length > 0) {
+        const blob = new Blob(chunks, { type: mimeType });
+        blobToFloat32(blob).then(f32 => {
+          if (f32 && whisperWorker.current && callActiveRef.current) {
+            const copy = new Float32Array(f32);
+            whisperWorker.current.postMessage(
+              { type: "transcribe", audio: copy, id: Date.now() },
+              [copy.buffer]
+            );
+          }
+        });
+      }
     };
 
     mr.start();
     cycleTimer.current = setTimeout(() => {
       if (mr.state === "recording") mr.stop();
-    }, 5000);
+    }, 2000); // 2-second cycles for lower latency
   }, []);
 
   /* ── Stop everything ───────────────────────────────────────── */
@@ -184,6 +199,7 @@ export default function SpeechTools() {
     displayStream.current = null;
     setCallActive(false);
     setCxActive(false);
+    setCxPartial("");
   }, []);
 
   useEffect(() => () => stopAll(), [stopAll]);
@@ -491,22 +507,27 @@ export default function SpeechTools() {
                 )}
               </div>
               <div className="p-4 min-h-52 flex-1 overflow-y-auto">
-                {cxFinal ? (
-                  <p className="text-sm leading-relaxed text-white/80 whitespace-pre-wrap">{cxFinal}</p>
+                {cxFinal || cxPartial ? (
+                  <p className="text-sm leading-relaxed text-white/80 whitespace-pre-wrap">
+                    {cxFinal}
+                    {cxPartial && (
+                      <span className="text-white/35 italic">{cxPartial}</span>
+                    )}
+                  </p>
                 ) : (
                   <p className="text-white/20 text-sm italic">
                     {cxActive
-                      ? "Transcribing… (appears in ~5 second chunks)"
+                      ? "Transcribing… (~2 second chunks)"
                       : callActive
                         ? "Share system audio to transcribe the customer"
                         : "Customer words will appear here"}
                   </p>
                 )}
               </div>
-              {cxFinal && (
+              {(cxFinal || cxPartial) && (
                 <div className="px-4 pb-3 text-right">
                   <span className="text-white/20 text-[10px] tabular-nums">
-                    {cxFinal.trim().split(/\s+/).length} words
+                    {(cxFinal + " " + cxPartial).trim().split(/\s+/).filter(Boolean).length} words
                   </span>
                 </div>
               )}
