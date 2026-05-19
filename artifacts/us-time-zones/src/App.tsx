@@ -7,7 +7,8 @@ import Home from "@/pages/Home";
 import CallQueue from "@/pages/CallQueue";
 import CallCounter from "@/pages/CallCounter";
 import Leaderboard from "@/pages/Leaderboard";
-import { Clock, PhoneCall, BarChart2, Trophy } from "lucide-react";
+import TextToSpeech from "@/pages/TextToSpeech";
+import { Clock, PhoneCall, BarChart2, Trophy, Mic2 } from "lucide-react";
 
 const queryClient = new QueryClient();
 
@@ -18,6 +19,7 @@ function TabNav() {
     { path: "/queue",       label: "Call Queue",   icon: PhoneCall },
     { path: "/counter",     label: "Call Counter", icon: BarChart2 },
     { path: "/leaderboard", label: "Leaderboard",  icon: Trophy },
+    { path: "/tts",         label: "Text to Speech", icon: Mic2 },
   ];
   return (
     <div className="sticky top-0 z-50 bg-[#070e1a]/95 backdrop-blur border-b border-white/8">
@@ -47,6 +49,7 @@ function Router() {
         <Route path="/queue" component={CallQueue} />
         <Route path="/counter" component={CallCounter} />
         <Route path="/leaderboard" component={Leaderboard} />
+        <Route path="/tts" component={TextToSpeech} />
         <Route component={NotFound} />
       </Switch>
     </>
