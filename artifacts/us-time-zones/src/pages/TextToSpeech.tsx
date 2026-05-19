@@ -31,54 +31,24 @@ const SR: AnyT = typeof window !== "undefined"
 
 interface Track { id: string; name: string; url: string; type: string; }
 
-/* ── SpeechRecognition helper ─────────────────────────────────── */
-function makeSR(opts: {
-  onFinal: (text: string) => void;
-  onInterim: (text: string) => void;
-  isActive: () => boolean;
-}): AnyT {
-  if (!SR) return null;
-  const r = new SR();
-  r.continuous = true;
-  r.interimResults = true;
-  r.lang = "en-US";
-  r.onresult = (e: AnyT) => {
-    let fin = "", int = "";
-    for (let i = e.resultIndex; i < e.results.length; i++) {
-      const t = e.results[i][0].transcript;
-      if (e.results[i].isFinal) fin += t + " "; else int = t;
-    }
-    if (fin) opts.onFinal(fin);
-    opts.onInterim(int);
-  };
-  r.onerror = (e: AnyT) => {
-    if (e.error !== "aborted" && e.error !== "no-speech" && opts.isActive()) {
-      try { r.start(); } catch { /* */ }
-    }
-  };
-  r.onend = () => {
-    if (opts.isActive()) { try { r.start(); } catch { /* */ } }
-  };
-  try { r.start(); } catch { /* */ }
-  return r;
-}
-
 export default function SpeechTools() {
-  /* ── Live call ──────────────────────────────────────────────── */
-  const [callActive, setCallActive] = useState(false);
-  const callActiveRef               = useRef(false);
-  const [callStart, setCallStart]   = useState<number | null>(null);
+  /* ── Live call — single SR instance, toggled speaker ─────────── */
+  const [callActive, setCallActive]   = useState(false);
+  const callActiveRef                 = useRef(false);
+  const [callStart, setCallStart]     = useState<number | null>(null);
 
-  const [youFinal, setYouFinal]     = useState("");
-  const [youInterim, setYouInterim] = useState("");
-  const youSR                       = useRef<AnyT>(null);
+  // "you" | "cx" — which column current speech goes to
+  const [speaker, setSpeaker]         = useState<"you" | "cx">("you");
+  const speakerRef                    = useRef<"you" | "cx">("you");
 
-  const [cxFinal, setCxFinal]       = useState("");
-  const [cxInterim, setCxInterim]   = useState("");
-  const cxSR                        = useRef<AnyT>(null);
+  const [youFinal, setYouFinal]       = useState("");
+  const [youInterim, setYouInterim]   = useState("");
+  const [cxFinal, setCxFinal]         = useState("");
+  const [cxInterim, setCxInterim]     = useState("");
 
-  const [copied, setCopied]         = useState(false);
-  const [ticker, setTicker]         = useState(0);
+  const srRef                         = useRef<AnyT>(null);
+  const [copied, setCopied]           = useState(false);
+  const [ticker, setTicker]           = useState(0);
 
   /* ── Timer ──────────────────────────────────────────────────── */
   useEffect(() => {
@@ -91,29 +61,58 @@ export default function SpeechTools() {
   /* ── Stop ───────────────────────────────────────────────────── */
   const stopAll = useCallback(() => {
     callActiveRef.current = false;
-    youSR.current?.stop(); youSR.current = null;
-    cxSR.current?.stop();  cxSR.current = null;
+    try { srRef.current?.stop(); } catch { /* */ }
+    srRef.current = null;
     setCallActive(false); setYouInterim(""); setCxInterim("");
   }, []);
   useEffect(() => () => stopAll(), [stopAll]);
 
+  /* ── Speaker toggle ─────────────────────────────────────────── */
+  function toggleSpeaker() {
+    const next = speakerRef.current === "you" ? "cx" : "you";
+    speakerRef.current = next;
+    setSpeaker(next);
+    // Clear the interim bubble for the column we're leaving
+    if (next === "cx") setYouInterim(""); else setCxInterim("");
+  }
+
   /* ── Start call ─────────────────────────────────────────────── */
   function startCall() {
+    if (!SR) return;
     setYouFinal(""); setYouInterim(""); setCxFinal(""); setCxInterim("");
+    speakerRef.current = "you"; setSpeaker("you");
     setCallStart(Date.now());
     callActiveRef.current = true;
     setCallActive(true);
 
-    youSR.current = makeSR({
-      onFinal: t => setYouFinal(p => p + t),
-      onInterim: t => setYouInterim(t),
-      isActive: () => callActiveRef.current,
-    });
-    cxSR.current = makeSR({
-      onFinal: t => setCxFinal(p => p + t),
-      onInterim: t => setCxInterim(t),
-      isActive: () => callActiveRef.current,
-    });
+    const r = new SR();
+    r.continuous = true;
+    r.interimResults = true;
+    r.lang = "en-US";
+    r.onresult = (e: AnyT) => {
+      let fin = "", int = "";
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const t = e.results[i][0].transcript;
+        if (e.results[i].isFinal) fin += t + " "; else int = t;
+      }
+      if (speakerRef.current === "you") {
+        if (fin) setYouFinal(p => p + fin);
+        setYouInterim(int);
+      } else {
+        if (fin) setCxFinal(p => p + fin);
+        setCxInterim(int);
+      }
+    };
+    r.onerror = (e: AnyT) => {
+      if (e.error !== "aborted" && e.error !== "no-speech" && callActiveRef.current) {
+        try { r.start(); } catch { /* */ }
+      }
+    };
+    r.onend = () => {
+      if (callActiveRef.current) { try { r.start(); } catch { /* */ } }
+    };
+    srRef.current = r;
+    try { r.start(); } catch { /* */ }
   }
 
   function handleCopy() {
@@ -221,20 +220,45 @@ export default function SpeechTools() {
             )}
           </div>
 
+          {/* Speaker toggle — shown during call */}
+          {callActive && (
+            <div className="flex items-center justify-center">
+              <button
+                onClick={toggleSpeaker}
+                className={`flex items-center gap-3 px-6 py-3 rounded-2xl font-bold text-sm transition-all shadow-lg border ${
+                  speaker === "you"
+                    ? "bg-sky-600/20 border-sky-500/40 text-sky-300 hover:bg-sky-600/30 shadow-sky-900/20"
+                    : "bg-violet-600/20 border-violet-500/40 text-violet-300 hover:bg-violet-600/30 shadow-violet-900/20"
+                }`}
+              >
+                <span className={`flex items-center gap-1.5 ${speaker === "you" ? "opacity-100" : "opacity-30"}`}>
+                  <User className="w-4 h-4" /> You
+                </span>
+                <span className="text-white/20 text-lg">⇄</span>
+                <span className={`flex items-center gap-1.5 ${speaker === "cx" ? "opacity-100" : "opacity-30"}`}>
+                  <Headphones className="w-4 h-4" /> Customer
+                </span>
+              </button>
+              <span className="ml-3 text-[11px] text-white/25">tap to switch who's speaking</span>
+            </div>
+          )}
+
           {/* Two columns */}
           <div className="grid grid-cols-2 gap-4">
 
             {/* You */}
-            <div className={`bg-[#0d1b30] border rounded-2xl overflow-hidden flex flex-col transition ${callActive ? "border-sky-500/30" : "border-white/8"}`}>
+            <div className={`bg-[#0d1b30] border rounded-2xl overflow-hidden flex flex-col transition-all ${
+              callActive && speaker === "you" ? "border-sky-500/50 shadow-lg shadow-sky-900/20" : "border-white/8"
+            }`}>
               <div className="flex items-center gap-2 px-4 py-3 border-b border-white/8">
                 <User className="w-3.5 h-3.5 text-sky-400" />
                 <span className="text-xs font-bold text-sky-300 uppercase tracking-widest">You</span>
-                <span className="text-[10px] text-white/20 ml-1">mic · instant</span>
-                {callActive && (
+                {callActive && speaker === "you" && (
                   <span className="ml-auto flex gap-0.5 items-end h-4">
                     {[0,1,2].map(i => <span key={i} className="w-0.5 bg-sky-400/70 rounded-full animate-bounce" style={{ height:`${6+i*4}px`, animationDelay:`${i*0.15}s` }} />)}
                   </span>
                 )}
+                {callActive && speaker === "cx" && <span className="ml-auto text-[10px] text-white/20">paused</span>}
               </div>
               <div className="p-4 min-h-52 flex-1 overflow-y-auto">
                 {youFinal || youInterim ? (
@@ -243,28 +267,26 @@ export default function SpeechTools() {
                   </p>
                 ) : (
                   <p className="text-white/20 text-sm italic">
-                    {callActive ? "Listening to your mic…" : "Your words will appear here"}
+                    {callActive && speaker === "you" ? "Listening…" : "Your words will appear here"}
                   </p>
                 )}
               </div>
-              {youFinal && (
-                <div className="px-4 pb-3 text-right">
-                  <span className="text-white/20 text-[10px] tabular-nums">{youFinal.trim().split(/\s+/).filter(Boolean).length} words</span>
-                </div>
-              )}
+              {youFinal && <div className="px-4 pb-3 text-right"><span className="text-white/20 text-[10px] tabular-nums">{youFinal.trim().split(/\s+/).filter(Boolean).length} words</span></div>}
             </div>
 
             {/* Customer */}
-            <div className={`bg-[#0d1b30] border rounded-2xl overflow-hidden flex flex-col transition ${callActive ? "border-violet-500/30" : "border-white/8"}`}>
+            <div className={`bg-[#0d1b30] border rounded-2xl overflow-hidden flex flex-col transition-all ${
+              callActive && speaker === "cx" ? "border-violet-500/50 shadow-lg shadow-violet-900/20" : "border-white/8"
+            }`}>
               <div className="flex items-center gap-2 px-4 py-3 border-b border-white/8">
                 <Headphones className="w-3.5 h-3.5 text-violet-400" />
                 <span className="text-xs font-bold text-violet-300 uppercase tracking-widest">Customer</span>
-                <span className="text-[10px] text-white/20 ml-1">mic · instant</span>
-                {callActive && (
+                {callActive && speaker === "cx" && (
                   <span className="ml-auto flex gap-0.5 items-end h-4">
                     {[0,1,2].map(i => <span key={i} className="w-0.5 bg-violet-400/70 rounded-full animate-bounce" style={{ height:`${6+i*4}px`, animationDelay:`${i*0.15}s` }} />)}
                   </span>
                 )}
+                {callActive && speaker === "you" && <span className="ml-auto text-[10px] text-white/20">paused</span>}
               </div>
               <div className="p-4 min-h-52 flex-1 overflow-y-auto">
                 {cxFinal || cxInterim ? (
@@ -273,15 +295,11 @@ export default function SpeechTools() {
                   </p>
                 ) : (
                   <p className="text-white/20 text-sm italic">
-                    {callActive ? "Listening…" : "Customer words will appear here"}
+                    {callActive && speaker === "cx" ? "Listening…" : "Customer words will appear here"}
                   </p>
                 )}
               </div>
-              {cxFinal && (
-                <div className="px-4 pb-3 text-right">
-                  <span className="text-white/20 text-[10px] tabular-nums">{cxFinal.trim().split(/\s+/).filter(Boolean).length} words</span>
-                </div>
-              )}
+              {cxFinal && <div className="px-4 pb-3 text-right"><span className="text-white/20 text-[10px] tabular-nums">{cxFinal.trim().split(/\s+/).filter(Boolean).length} words</span></div>}
             </div>
           </div>
 
@@ -292,7 +310,8 @@ export default function SpeechTools() {
                 <PhoneOff className="w-4 h-4" /> End call
               </button>
             ) : (
-              <button onClick={startCall} className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-6 py-3 rounded-xl transition text-sm shadow-lg shadow-emerald-900/30">
+              <button onClick={startCall} disabled={!SR}
+                className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold px-6 py-3 rounded-xl transition text-sm shadow-lg shadow-emerald-900/30">
                 <PhoneCall className="w-4 h-4" /> Start call
               </button>
             )}
