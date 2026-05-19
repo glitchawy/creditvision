@@ -32,6 +32,102 @@ const SR: AnyT = typeof window !== "undefined"
 
 interface Track { id: string; name: string; url: string; type: string; }
 
+/* ── Paste & Summarize — standalone section ─────────────────────── */
+function PasteSummarize() {
+  const [text, setText]           = useState("");
+  const [loading, setLoading]     = useState(false);
+  const [result, setResult]       = useState("");
+  const [error, setError]         = useState("");
+  const [copied, setCopied]       = useState(false);
+  const resultRef                 = useRef<HTMLDivElement>(null);
+
+  async function handleSummarize() {
+    if (!text.trim()) return;
+    setResult(""); setError(""); setLoading(true);
+    try {
+      const res = await fetch("/api/summarize", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ you: text, customer: "" }),
+      });
+      const data = await res.json() as { summary?: string; error?: string };
+      if (!res.ok) throw new Error(data.error ?? "Server error");
+      setResult(data.summary ?? "");
+      setTimeout(() => resultRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 80);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to summarize");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <section className="flex flex-col gap-4">
+      <div className="flex items-center gap-2">
+        <ClipboardList className="w-4 h-4 text-amber-400" />
+        <h2 className="text-sm font-bold uppercase tracking-widest text-white/40">Paste &amp; Summarize</h2>
+      </div>
+      <div className="bg-[#0d1b30] border border-white/8 rounded-2xl overflow-hidden flex flex-col">
+        <textarea
+          value={text}
+          onChange={e => setText(e.target.value)}
+          placeholder="Paste any call notes, transcript, or text here…"
+          rows={6}
+          className="w-full bg-transparent p-5 text-sm text-white/80 placeholder-white/20 resize-none focus:outline-none leading-relaxed"
+        />
+        <div className="flex items-center gap-3 px-5 py-4 border-t border-white/8">
+          <button
+            onClick={handleSummarize}
+            disabled={!text.trim() || loading}
+            className="flex items-center gap-2 bg-amber-600 hover:bg-amber-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold px-5 py-2.5 rounded-xl transition text-sm"
+          >
+            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <ClipboardList className="w-4 h-4" />}
+            {loading ? "Summarizing…" : "Summarize"}
+          </button>
+          {text && !loading && (
+            <button onClick={() => { setText(""); setResult(""); setError(""); }}
+              className="flex items-center gap-1.5 text-xs font-semibold text-white/25 hover:text-red-400/70 transition px-2 py-2 rounded-lg hover:bg-white/5">
+              <Trash2 className="w-3.5 h-3.5" /> Clear
+            </button>
+          )}
+          <div className="flex-1" />
+          {text && <span className="text-white/20 text-xs tabular-nums">{text.trim().split(/\s+/).filter(Boolean).length} words</span>}
+        </div>
+      </div>
+
+      {(loading || result || error) && (
+        <div ref={resultRef} className="bg-amber-500/5 border border-amber-500/20 rounded-2xl overflow-hidden">
+          <div className="flex items-center gap-2 px-4 py-3 border-b border-amber-500/10">
+            <ClipboardList className="w-4 h-4 text-amber-400" />
+            <span className="text-xs font-bold text-amber-300 uppercase tracking-widest">Summary</span>
+            {loading && <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-400/60 ml-1" />}
+            {result && (
+              <div className="ml-auto flex items-center gap-2">
+                <button
+                  onClick={() => navigator.clipboard.writeText(result).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); })}
+                  className="flex items-center gap-1.5 text-xs font-semibold text-amber-300/60 hover:text-amber-300 bg-amber-500/10 hover:bg-amber-500/20 px-3 py-1.5 rounded-lg transition"
+                >
+                  {copied ? <Check className="w-3.5 h-3.5 text-amber-400" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copied ? "Copied!" : "Copy"}
+                </button>
+                <button onClick={handleSummarize}
+                  className="text-[11px] text-amber-400/40 hover:text-amber-400/70 transition px-2 py-1.5 rounded-lg hover:bg-amber-500/10">
+                  ↺ Regenerate
+                </button>
+              </div>
+            )}
+          </div>
+          <div className="p-4">
+            {loading && <p className="text-sm text-white/30 italic">Generating summary…</p>}
+            {error && <p className="text-sm text-red-400/70">{error}</p>}
+            {result && <p className="text-sm leading-relaxed text-white/80 whitespace-pre-wrap">{result}</p>}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
 export default function SpeechTools() {
   /* ── Live call — single SR instance, toggled speaker ─────────── */
   const [callActive, setCallActive]   = useState(false);
@@ -339,6 +435,9 @@ export default function SpeechTools() {
             </div>
           )}
         </section>
+
+        {/* ══ PASTE & SUMMARIZE ════════════════════════════════════ */}
+        <PasteSummarize />
 
         {/* ══ QUICK MIC TRANSCRIPTION ══════════════════════════════ */}
         <section className="flex flex-col gap-4">
