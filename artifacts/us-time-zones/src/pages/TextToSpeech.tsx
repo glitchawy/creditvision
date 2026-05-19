@@ -152,14 +152,19 @@ export default function SpeechTools() {
     // ── 2. Customer audio (system / display audio) ───────────
     setCxStatus("capturing");
     try {
+      // Chrome requires video:true to show the share dialog (and the
+      // "Share system audio" checkbox). We stop video tracks immediately
+      // after capture — we only need the audio track.
       const ds = await (navigator.mediaDevices as AnyT).getDisplayMedia({
-        video: false,
+        video: true,
         audio: {
           echoCancellation: false,
           noiseSuppression: false,
           sampleRate: 16000,
         },
       });
+      // Drop video tracks right away — audio only from here
+      ds.getVideoTracks().forEach((t: MediaStreamTrack) => t.stop());
       displayStream.current = ds;
 
       // Pipe the display audio through AudioContext to keep it routed
@@ -342,7 +347,7 @@ export default function SpeechTools() {
             <div className="bg-sky-500/5 border border-sky-500/15 rounded-xl px-4 py-3 flex gap-3 items-start text-xs text-sky-300/70">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-sky-400/50" />
               <span>
-                When you click <strong className="text-sky-300">Start call</strong>, your browser will ask for <strong className="text-sky-300">microphone</strong> access (your voice) and then a <strong className="text-sky-300">screen / audio share</strong> prompt (customer's voice). In the share prompt, tick <strong className="text-sky-300">"Share system audio"</strong> so the app can hear what's coming through your headset. Works best in Chrome or Edge on Windows.
+                When you click <strong className="text-sky-300">Start call</strong>, two prompts will appear. First: allow <strong className="text-sky-300">microphone</strong> access (your voice). Second: a screen-share dialog — pick any screen or window, check the <strong className="text-sky-300">"Share system audio"</strong> or <strong className="text-sky-300">"Share tab audio"</strong> checkbox at the bottom, then click Share. That audio checkbox is what captures the customer's voice. Works best in <strong className="text-sky-300">Chrome or Edge on Windows</strong>.
               </span>
             </div>
           )}
