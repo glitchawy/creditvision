@@ -3,7 +3,7 @@ import { openai } from "@workspace/integrations-openai-ai-server";
 
 const router = Router();
 
-router.post("/api/summarize", async (req, res) => {
+router.post("/summarize", async (req, res) => {
   const { you, customer } = req.body as { you?: string; customer?: string };
 
   if (!you && !customer) {
