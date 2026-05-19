@@ -56,11 +56,18 @@ export default function SpeechTools() {
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [summaryError, setSummaryError] = useState("");
   const [summaryCopied, setSummaryCopied] = useState(false);
-  // Keep a ref so stopAll can read latest transcript values
+  const summaryCardRef = useRef<HTMLDivElement>(null);
+  // Keep refs so stopAll (useCallback []) can read latest state
   const youFinalRef = useRef("");
   const cxFinalRef  = useRef("");
   useEffect(() => { youFinalRef.current = youFinal; }, [youFinal]);
   useEffect(() => { cxFinalRef.current = cxFinal; }, [cxFinal]);
+  // Auto-scroll the CRM card into view when it appears
+  useEffect(() => {
+    if (summaryLoading || summary) {
+      setTimeout(() => summaryCardRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 100);
+    }
+  }, [summaryLoading, summary]);
 
   async function fetchSummary(you: string, cx: string) {
     if (!you.trim() && !cx.trim()) return;
@@ -94,12 +101,7 @@ export default function SpeechTools() {
     callActiveRef.current = false;
     try { srRef.current?.stop(); } catch { /* */ }
     srRef.current = null;
-    const you = youFinalRef.current;
-    const cx  = cxFinalRef.current;
     setCallActive(false); setYouInterim(""); setCxInterim("");
-    // Auto-generate CRM note after call ends
-    if (you.trim() || cx.trim()) fetchSummary(you, cx);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => () => stopAll(), [stopAll]);
 
@@ -342,7 +344,13 @@ export default function SpeechTools() {
           {/* Controls */}
           <div className="flex items-center gap-3 flex-wrap">
             {callActive ? (
-              <button onClick={stopAll} className="flex items-center gap-2 bg-red-600 hover:bg-red-500 text-white font-bold px-6 py-3 rounded-xl transition text-sm shadow-lg shadow-red-900/30">
+              <button onClick={() => {
+                // Read state directly before stopAll clears interim
+                const you = youFinalRef.current || youFinal;
+                const cx  = cxFinalRef.current  || cxFinal;
+                stopAll();
+                if (you.trim() || cx.trim()) fetchSummary(you, cx);
+              }} className="flex items-center gap-2 bg-red-600 hover:bg-red-500 text-white font-bold px-6 py-3 rounded-xl transition text-sm shadow-lg shadow-red-900/30">
                 <PhoneOff className="w-4 h-4" /> End call
               </button>
             ) : (
@@ -370,7 +378,7 @@ export default function SpeechTools() {
 
           {/* ── CRM Note ──────────────────────────────────────────── */}
           {(summaryLoading || summary || summaryError) && (
-            <div className="bg-emerald-500/5 border border-emerald-500/20 rounded-2xl overflow-hidden flex flex-col">
+            <div ref={summaryCardRef} className="bg-emerald-500/5 border border-emerald-500/20 rounded-2xl overflow-hidden flex flex-col">
               <div className="flex items-center gap-2 px-4 py-3 border-b border-emerald-500/10">
                 <ClipboardList className="w-4 h-4 text-emerald-400" />
                 <span className="text-xs font-bold text-emerald-300 uppercase tracking-widest">CRM Call Note</span>
