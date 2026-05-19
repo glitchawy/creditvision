@@ -3,6 +3,7 @@ import {
   Mic, Square, Copy, Check, Trash2, Download,
   Music, Play, Pause, Volume2, VolumeX, SkipBack, SkipForward,
   Upload, ChevronLeft, ChevronRight, PhoneCall, PhoneOff, User, Headphones,
+  Loader2, ClipboardList,
 } from "lucide-react";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -50,6 +51,36 @@ export default function SpeechTools() {
   const [copied, setCopied]           = useState(false);
   const [ticker, setTicker]           = useState(0);
 
+  /* ── CRM summary ─────────────────────────────────────────────── */
+  const [summary, setSummary]           = useState("");
+  const [summaryLoading, setSummaryLoading] = useState(false);
+  const [summaryError, setSummaryError] = useState("");
+  const [summaryCopied, setSummaryCopied] = useState(false);
+  // Keep a ref so stopAll can read latest transcript values
+  const youFinalRef = useRef("");
+  const cxFinalRef  = useRef("");
+  useEffect(() => { youFinalRef.current = youFinal; }, [youFinal]);
+  useEffect(() => { cxFinalRef.current = cxFinal; }, [cxFinal]);
+
+  async function fetchSummary(you: string, cx: string) {
+    if (!you.trim() && !cx.trim()) return;
+    setSummary(""); setSummaryError(""); setSummaryLoading(true);
+    try {
+      const res = await fetch("/api/summarize", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ you, customer: cx }),
+      });
+      const data = await res.json() as { summary?: string; error?: string };
+      if (!res.ok) throw new Error(data.error ?? "Server error");
+      setSummary(data.summary ?? "");
+    } catch (e) {
+      setSummaryError(e instanceof Error ? e.message : "Failed to generate summary");
+    } finally {
+      setSummaryLoading(false);
+    }
+  }
+
   /* ── Timer ──────────────────────────────────────────────────── */
   useEffect(() => {
     if (!callActive) return;
@@ -63,7 +94,12 @@ export default function SpeechTools() {
     callActiveRef.current = false;
     try { srRef.current?.stop(); } catch { /* */ }
     srRef.current = null;
+    const you = youFinalRef.current;
+    const cx  = cxFinalRef.current;
     setCallActive(false); setYouInterim(""); setCxInterim("");
+    // Auto-generate CRM note after call ends
+    if (you.trim() || cx.trim()) fetchSummary(you, cx);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => () => stopAll(), [stopAll]);
 
@@ -331,6 +367,50 @@ export default function SpeechTools() {
               </>
             )}
           </div>
+
+          {/* ── CRM Note ──────────────────────────────────────────── */}
+          {(summaryLoading || summary || summaryError) && (
+            <div className="bg-emerald-500/5 border border-emerald-500/20 rounded-2xl overflow-hidden flex flex-col">
+              <div className="flex items-center gap-2 px-4 py-3 border-b border-emerald-500/10">
+                <ClipboardList className="w-4 h-4 text-emerald-400" />
+                <span className="text-xs font-bold text-emerald-300 uppercase tracking-widest">CRM Call Note</span>
+                {summaryLoading && <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400/60 ml-1" />}
+                {summary && (
+                  <div className="ml-auto flex items-center gap-2">
+                    <button
+                      onClick={() => {
+                        navigator.clipboard.writeText(summary).then(() => {
+                          setSummaryCopied(true);
+                          setTimeout(() => setSummaryCopied(false), 2000);
+                        });
+                      }}
+                      className="flex items-center gap-1.5 text-xs font-semibold text-emerald-300/60 hover:text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20 px-3 py-1.5 rounded-lg transition"
+                    >
+                      {summaryCopied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                      {summaryCopied ? "Copied!" : "Copy to CRM"}
+                    </button>
+                    <button
+                      onClick={() => fetchSummary(youFinal, cxFinal)}
+                      className="text-[11px] text-emerald-400/40 hover:text-emerald-400/70 transition px-2 py-1.5 rounded-lg hover:bg-emerald-500/10"
+                    >
+                      ↺ Regenerate
+                    </button>
+                  </div>
+                )}
+              </div>
+              <div className="p-4">
+                {summaryLoading && (
+                  <p className="text-sm text-white/30 italic">Generating call summary…</p>
+                )}
+                {summaryError && (
+                  <p className="text-sm text-red-400/70">{summaryError}</p>
+                )}
+                {summary && (
+                  <p className="text-sm leading-relaxed text-white/80 whitespace-pre-wrap">{summary}</p>
+                )}
+              </div>
+            </div>
+          )}
         </section>
 
         {/* ══ QUICK MIC TRANSCRIPTION ══════════════════════════════ */}
