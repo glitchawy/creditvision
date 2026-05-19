@@ -44,35 +44,17 @@ async function blobToFloat32(blob: Blob): Promise<Float32Array | null> {
   }
 }
 
-/* ─── Solo mic SpeechRecognition (Quick Transcription only) ────── */
+/* ─── SpeechRecognition ─────────────────────────────────────────── */
 const SR: AnyT = typeof window !== "undefined"
   ? ((window as AnyT).SpeechRecognition || (window as AnyT).webkitSpeechRecognition || null)
   : null;
-
-function makeSR(onFinal: (t: string) => void, onInterim: (t: string) => void, onStop: () => void): AnyT {
-  if (!SR) return null;
-  const r = new SR();
-  r.continuous = true; r.interimResults = true; r.lang = "en-US";
-  r.onresult = (e: AnyT) => {
-    let fin = "", int = "";
-    for (let i = e.resultIndex; i < e.results.length; i++) {
-      const t = e.results[i][0].transcript;
-      if (e.results[i].isFinal) fin += t + " "; else int = t;
-    }
-    if (fin) onFinal(fin);
-    onInterim(int);
-  };
-  r.onerror = (e: AnyT) => { if (e.error !== "aborted" && e.error !== "no-speech") onStop(); };
-  r.onend = onStop;
-  return r;
-}
 
 /* ─── Media track ─────────────────────────────────────────────── */
 interface Track { id: string; name: string; url: string; type: string; }
 
 /* ─── Component ──────────────────────────────────────────────── */
 export default function SpeechTools() {
-  /* ── Whisper worker ────────────────────────────────────────── */
+  /* ── Whisper worker (customer channel only) ─────────────────── */
   const whisperWorker = useRef<Worker | null>(null);
   const [modelStatus, setModelStatus]       = useState<"idle" | "loading" | "ready" | "error">("idle");
   const [modelProgress, setModelProgress]   = useState(0);
@@ -83,23 +65,20 @@ export default function SpeechTools() {
   const callActiveRef                 = useRef(false);
   const [callStart, setCallStart]     = useState<number | null>(null);
 
+  // You column — SpeechRecognition (instant)
   const [youFinal, setYouFinal]       = useState("");
-  const [youPartial, setYouPartial]   = useState("");
+  const [youInterim, setYouInterim]   = useState("");
+  const youRecogRef                   = useRef<AnyT>(null);
+
+  // Customer column — Whisper (system audio)
   const [cxFinal, setCxFinal]         = useState("");
   const [cxPartial, setCxPartial]     = useState("");
 
   const [callError, setCallError]     = useState("");
-  const [youActive, setYouActive]     = useState(false);
   const [cxActive, setCxActive]       = useState(false);
   const [copied, setCopied]           = useState(false);
   const [ticker, setTicker]           = useState(0);
 
-  // Mic: getUserMedia stream → Whisper "you"
-  const micStream    = useRef<MediaStream | null>(null);
-  const micMrRef     = useRef<MediaRecorder | null>(null);
-  const micTimer     = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  // System audio: getDisplayMedia → Whisper "cx"
   const displayStream = useRef<MediaStream | null>(null);
   const cxMrRef       = useRef<MediaRecorder | null>(null);
   const cxTimer       = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -112,7 +91,7 @@ export default function SpeechTools() {
   }, [callActive]);
   void ticker;
 
-  /* ── Load Whisper worker once ───────────────────────────────── */
+  /* ── Load Whisper worker once (customer channel) ─────────────── */
   useEffect(() => {
     const w = new Worker(
       new URL("../workers/whisper.worker.ts", import.meta.url),
@@ -121,8 +100,8 @@ export default function SpeechTools() {
     whisperWorker.current = w;
 
     w.onmessage = (e: MessageEvent) => {
-      const { type, value, channel, text, error } = e.data as {
-        type: string; value?: number; channel?: "you" | "cx"; text?: string; error?: string;
+      const { type, value, text, error } = e.data as {
+        type: string; value?: number; text?: string; error?: string;
       };
       if (type === "progress") {
         setModelStatus("loading");
@@ -132,12 +111,11 @@ export default function SpeechTools() {
         setModelProgress(100);
       } else if (type === "partial" && text) {
         const clean = text.trim();
-        if (channel === "you") setYouPartial(clean);
-        else if (channel === "cx") setCxPartial(clean);
+        if (clean) setCxPartial(clean);
       } else if (type === "result") {
         const clean = (text ?? "").trim();
-        if (channel === "you") { setCxPartial(""); if (clean) { setYouFinal(p => p + clean + " "); setYouPartial(""); } else setYouPartial(""); }
-        if (channel === "cx")  { setCxPartial("");  if (clean) { setCxFinal(p => p + clean + " ");  setCxPartial("");  } else setCxPartial("");  }
+        setCxPartial("");
+        if (clean) setCxFinal(p => p + clean + " ");
       } else if (type === "error" && !error?.includes("transcribe")) {
         setModelStatus("error");
         setModelLoadError(error ?? "Unknown error");
@@ -149,33 +127,25 @@ export default function SpeechTools() {
     return () => { w.terminate(); };
   }, []);
 
-  /* ── Recording cycle (shared for both channels) ─────────────── */
-  const startCycle = useCallback((
-    stream:  MediaStream,
-    channel: "you" | "cx",
-    mrRefIn: React.MutableRefObject<MediaRecorder | null>,
-    timerIn: React.MutableRefObject<ReturnType<typeof setTimeout> | null>
-  ) => {
+  /* ── CX recording cycle (2-second chunks → Whisper) ─────────── */
+  const startCxCycle = useCallback((stream: MediaStream) => {
     if (!callActiveRef.current) return;
-
     const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
       ? "audio/webm;codecs=opus" : "audio/webm";
     const mr = new MediaRecorder(stream, { mimeType });
-    mrRefIn.current = mr;
+    cxMrRef.current = mr;
     const chunks: Blob[] = [];
 
     mr.ondataavailable = (ev) => { if (ev.data.size > 0) chunks.push(ev.data); };
     mr.onstop = () => {
-      // Immediately start next cycle so recording is continuous
-      if (callActiveRef.current) startCycle(stream, channel, mrRefIn, timerIn);
-      // Transcribe in parallel
+      if (callActiveRef.current) startCxCycle(stream);
       if (chunks.length > 0) {
         const blob = new Blob(chunks, { type: mimeType });
         blobToFloat32(blob).then(f32 => {
           if (f32 && whisperWorker.current && callActiveRef.current) {
             const copy = new Float32Array(f32);
             whisperWorker.current.postMessage(
-              { type: "transcribe", audio: copy, id: Date.now(), channel },
+              { type: "transcribe", audio: copy, id: Date.now(), channel: "cx" },
               [copy.buffer]
             );
           }
@@ -184,7 +154,7 @@ export default function SpeechTools() {
     };
 
     mr.start();
-    timerIn.current = setTimeout(() => {
+    cxTimer.current = setTimeout(() => {
       if (mr.state === "recording") mr.stop();
     }, 2000);
   }, []);
@@ -192,19 +162,50 @@ export default function SpeechTools() {
   /* ── Stop everything ────────────────────────────────────────── */
   const stopAll = useCallback(() => {
     callActiveRef.current = false;
-    if (micTimer.current)  clearTimeout(micTimer.current);
-    if (cxTimer.current)   clearTimeout(cxTimer.current);
-    if (micMrRef.current?.state === "recording") micMrRef.current.stop();
-    if (cxMrRef.current?.state === "recording")  cxMrRef.current.stop();
-    micMrRef.current = null; cxMrRef.current = null;
-    micStream.current?.getTracks().forEach(t => t.stop());
+    if (cxTimer.current) clearTimeout(cxTimer.current);
+    youRecogRef.current?.stop();
+    youRecogRef.current = null;
+    if (cxMrRef.current?.state === "recording") cxMrRef.current.stop();
+    cxMrRef.current = null;
     displayStream.current?.getTracks().forEach(t => t.stop());
-    micStream.current = null; displayStream.current = null;
-    setCallActive(false); setYouActive(false); setCxActive(false);
-    setYouPartial(""); setCxPartial("");
+    displayStream.current = null;
+    setCallActive(false);
+    setCxActive(false);
+    setCxPartial("");
+    setYouInterim("");
   }, []);
 
   useEffect(() => () => stopAll(), [stopAll]);
+
+  /* ── Start SpeechRecognition for mic (You column) ────────────── */
+  function startYouSR() {
+    if (!SR) return;
+    const r = new SR();
+    r.continuous = true;
+    r.interimResults = true;
+    r.lang = "en-US";
+    r.onresult = (e: AnyT) => {
+      let fin = "", int = "";
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const t = e.results[i][0].transcript;
+        if (e.results[i].isFinal) fin += t + " "; else int = t;
+      }
+      if (fin) setYouFinal(p => p + fin);
+      setYouInterim(int);
+    };
+    r.onerror = (e: AnyT) => {
+      if (e.error !== "aborted" && e.error !== "no-speech" && callActiveRef.current) {
+        try { r.start(); } catch { /* ignore */ }
+      }
+    };
+    r.onend = () => {
+      if (callActiveRef.current) {
+        try { r.start(); } catch { /* ignore */ }
+      }
+    };
+    youRecogRef.current = r;
+    try { r.start(); } catch { /* ignore */ }
+  }
 
   /* ── Start call ─────────────────────────────────────────────── */
   async function startCall() {
@@ -213,30 +214,18 @@ export default function SpeechTools() {
       return;
     }
     setCallError("");
-    setYouFinal(""); setYouPartial(""); setCxFinal(""); setCxPartial("");
+    setYouFinal(""); setYouInterim(""); setCxFinal(""); setCxPartial("");
     setCallStart(Date.now());
     callActiveRef.current = true;
+    setCallActive(true);
 
-    /* 1 ── Mic → Whisper "you" channel ──────────────────────── */
-    try {
-      const ms = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          sampleRate: 16000,
-        },
-      });
-      micStream.current = ms;
-      setYouActive(true);
-      startCycle(ms, "you", micMrRef, micTimer);
-    } catch {
-      setCallError("Microphone permission denied — your voice won't be transcribed.");
-    }
+    /* 1 ── Your mic → SpeechRecognition (instant) ───────────── */
+    startYouSR();
 
-    /* 2 ── System audio → Whisper "cx" channel ──────────────── */
+    /* 2 ── System audio → Whisper (customer) ────────────────── */
     try {
       const ds = await (navigator.mediaDevices as AnyT).getDisplayMedia({
-        video: true,   // must be true for Chrome to show the share dialog + audio checkbox
+        video: true,
         audio: {
           echoCancellation: false,
           noiseSuppression: false,
@@ -255,7 +244,7 @@ export default function SpeechTools() {
       } else {
         setCxActive(true);
         const audioStream = new MediaStream(audioTracks);
-        startCycle(audioStream, "cx", cxMrRef, cxTimer);
+        startCxCycle(audioStream);
         audioTracks[0].addEventListener("ended", () => { setCxActive(false); });
       }
     } catch {
@@ -264,8 +253,6 @@ export default function SpeechTools() {
         "Click 'Start call' again and tick 'Share system audio' in the dialog."
       );
     }
-
-    setCallActive(true);
   }
 
   function handleCopy() {
@@ -273,7 +260,7 @@ export default function SpeechTools() {
     navigator.clipboard.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); });
   }
 
-  /* ── Solo mic (Quick Transcription) ─────────────────────────── */
+  /* ── Solo mic (Quick Transcription — SpeechRecognition) ──────── */
   const [soloOn, setSoloOn]           = useState(false);
   const [soloText, setSoloText]       = useState("");
   const [soloInterim, setSoloInterim] = useState("");
@@ -282,7 +269,19 @@ export default function SpeechTools() {
 
   const startSolo = useCallback(() => {
     if (!SR) return;
-    const r = makeSR(t => setSoloText(p => p + t), setSoloInterim, () => setSoloOn(false));
+    const r = new SR();
+    r.continuous = true; r.interimResults = true; r.lang = "en-US";
+    r.onresult = (e: AnyT) => {
+      let fin = "", int = "";
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const t = e.results[i][0].transcript;
+        if (e.results[i].isFinal) fin += t + " "; else int = t;
+      }
+      if (fin) setSoloText(p => p + fin);
+      setSoloInterim(int);
+    };
+    r.onerror = (e: AnyT) => { if (e.error !== "aborted" && e.error !== "no-speech") setSoloOn(false); };
+    r.onend = () => setSoloOn(false);
     soloRef.current = r; r.start(); setSoloOn(true);
   }, []);
   const stopSolo = useCallback(() => { soloRef.current?.stop(); setSoloOn(false); setSoloInterim(""); }, []);
@@ -360,7 +359,7 @@ export default function SpeechTools() {
     if (!el) return; el.currentTime = v; setCurTime(v);
   }
 
-  /* ── Model status badge ─────────────────────────────────────── */
+  /* ── Model badge ────────────────────────────────────────────── */
   const modelBadge = () => {
     if (modelStatus === "ready") return (
       <span className="flex items-center gap-1 text-[10px] font-bold text-emerald-400/70 bg-emerald-500/10 px-2 py-0.5 rounded-full">
@@ -377,60 +376,6 @@ export default function SpeechTools() {
     );
     return null;
   };
-
-  /* ── Shared transcript panel ────────────────────────────────── */
-  function TranscriptPanel({
-    icon, label, color, active, final: fin, partial,
-    placeholder, noAudioMsg,
-  }: {
-    icon: React.ReactNode; label: string; color: "sky" | "violet";
-    active: boolean; final: string; partial: string;
-    placeholder: string; noAudioMsg?: string;
-  }) {
-    const borderClass = active
-      ? color === "sky" ? "border-sky-500/30" : "border-violet-500/30"
-      : "border-white/8";
-    const labelClass  = color === "sky" ? "text-sky-300"    : "text-violet-300";
-    const barColor    = color === "sky" ? "bg-sky-400/70"   : "bg-violet-400/70";
-    const wordCount = (fin + " " + partial).trim().split(/\s+/).filter(Boolean).length;
-
-    return (
-      <div className={`bg-[#0d1b30] border rounded-2xl overflow-hidden flex flex-col transition ${borderClass}`}>
-        <div className="flex items-center gap-2 px-4 py-3 border-b border-white/8">
-          <span className={labelClass + " [&>svg]:w-3.5 [&>svg]:h-3.5"}>{icon}</span>
-          <span className={`text-xs font-bold uppercase tracking-widest ${labelClass}`}>{label}</span>
-          {active && (
-            <span className="ml-auto flex gap-0.5 items-end h-4">
-              {[0, 1, 2].map(i => (
-                <span key={i} className={`w-0.5 ${barColor} rounded-full animate-bounce`}
-                  style={{ height: `${6 + i * 4}px`, animationDelay: `${i * 0.15}s` }} />
-              ))}
-            </span>
-          )}
-          {callActive && !active && noAudioMsg && (
-            <span className="ml-auto text-[10px] text-amber-400/60">{noAudioMsg}</span>
-          )}
-        </div>
-        <div className="p-4 min-h-52 flex-1 overflow-y-auto">
-          {fin || partial ? (
-            <p className="text-sm leading-relaxed text-white/80 whitespace-pre-wrap">
-              {fin}
-              {partial && <span className="text-white/35 italic">{partial}</span>}
-            </p>
-          ) : (
-            <p className="text-white/20 text-sm italic">
-              {active ? "Transcribing… (~2 s chunks)" : placeholder}
-            </p>
-          )}
-        </div>
-        {(fin || partial) && (
-          <div className="px-4 pb-3 text-right">
-            <span className="text-white/20 text-[10px] tabular-nums">{wordCount} words</span>
-          </div>
-        )}
-      </div>
-    );
-  }
 
   return (
     <div className="min-h-screen bg-[#070e1a] text-white">
@@ -454,7 +399,6 @@ export default function SpeechTools() {
             </div>
           </div>
 
-          {/* Model progress bar */}
           {modelStatus === "loading" && (
             <div className="bg-amber-500/5 border border-amber-500/15 rounded-xl px-4 py-3 flex flex-col gap-2">
               <div className="flex items-center justify-between text-xs">
@@ -476,16 +420,14 @@ export default function SpeechTools() {
             </div>
           )}
 
-          {/* Setup hint */}
           {!callActive && modelStatus === "ready" && (
             <div className="bg-sky-500/5 border border-sky-500/15 rounded-xl px-4 py-3 flex gap-3 items-start text-xs text-sky-300/70">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-sky-400/50" />
               <span>
                 Click <strong className="text-sky-300">Start call</strong>. Two prompts appear:
-                {" "}<strong className="text-sky-300">(1)</strong> Allow microphone — transcribes your voice.
+                {" "}<strong className="text-sky-300">(1)</strong> Allow microphone — your voice transcribes instantly via browser speech recognition.
                 {" "}<strong className="text-sky-300">(2)</strong> Screen-share dialog — pick any screen, then check{" "}
-                <strong className="text-sky-300">"Share system audio"</strong> before clicking Share.
-                Both channels run through <strong className="text-sky-300">Whisper AI</strong> on your device — fully isolated, no mixing.
+                <strong className="text-sky-300">"Share system audio"</strong> before clicking Share — customer audio transcribes via Whisper AI.
               </span>
             </div>
           )}
@@ -499,17 +441,84 @@ export default function SpeechTools() {
 
           {/* Two-column transcript */}
           <div className="grid grid-cols-2 gap-4">
-            <TranscriptPanel
-              icon={<User />} label="You" color="sky"
-              active={youActive} final={youFinal} partial={youPartial}
-              placeholder="Your words will appear here"
-            />
-            <TranscriptPanel
-              icon={<Headphones />} label="Customer" color="violet"
-              active={cxActive} final={cxFinal} partial={cxPartial}
-              placeholder="Customer words will appear here"
-              noAudioMsg="no audio shared"
-            />
+            {/* You — SpeechRecognition */}
+            <div className={`bg-[#0d1b30] border rounded-2xl overflow-hidden flex flex-col transition ${callActive ? "border-sky-500/30" : "border-white/8"}`}>
+              <div className="flex items-center gap-2 px-4 py-3 border-b border-white/8">
+                <User className="w-3.5 h-3.5 text-sky-400" />
+                <span className="text-xs font-bold text-sky-300 uppercase tracking-widest">You</span>
+                <span className="text-[10px] text-white/20 ml-1">mic · instant</span>
+                {callActive && (
+                  <span className="ml-auto flex gap-0.5 items-end h-4">
+                    {[0, 1, 2].map(i => (
+                      <span key={i} className="w-0.5 bg-sky-400/70 rounded-full animate-bounce"
+                        style={{ height: `${6 + i * 4}px`, animationDelay: `${i * 0.15}s` }} />
+                    ))}
+                  </span>
+                )}
+              </div>
+              <div className="p-4 min-h-52 flex-1 overflow-y-auto">
+                {youFinal || youInterim ? (
+                  <p className="text-sm leading-relaxed text-white/80 whitespace-pre-wrap">
+                    {youFinal}
+                    {youInterim && <span className="text-white/30 italic">{youInterim}</span>}
+                  </p>
+                ) : (
+                  <p className="text-white/20 text-sm italic">
+                    {callActive ? "Listening to your mic…" : "Your words will appear here"}
+                  </p>
+                )}
+              </div>
+              {youFinal && (
+                <div className="px-4 pb-3 text-right">
+                  <span className="text-white/20 text-[10px] tabular-nums">
+                    {youFinal.trim().split(/\s+/).filter(Boolean).length} words
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {/* Customer — Whisper */}
+            <div className={`bg-[#0d1b30] border rounded-2xl overflow-hidden flex flex-col transition ${cxActive ? "border-violet-500/30" : "border-white/8"}`}>
+              <div className="flex items-center gap-2 px-4 py-3 border-b border-white/8">
+                <Headphones className="w-3.5 h-3.5 text-violet-400" />
+                <span className="text-xs font-bold text-violet-300 uppercase tracking-widest">Customer</span>
+                <span className="text-[10px] text-white/20 ml-1">system audio · Whisper AI</span>
+                {cxActive && (
+                  <span className="ml-auto flex gap-0.5 items-end h-4">
+                    {[0, 1, 2].map(i => (
+                      <span key={i} className="w-0.5 bg-violet-400/70 rounded-full animate-bounce"
+                        style={{ height: `${6 + i * 4}px`, animationDelay: `${i * 0.15}s` }} />
+                    ))}
+                  </span>
+                )}
+                {callActive && !cxActive && (
+                  <span className="ml-auto text-[10px] text-amber-400/60">no audio shared</span>
+                )}
+              </div>
+              <div className="p-4 min-h-52 flex-1 overflow-y-auto">
+                {cxFinal || cxPartial ? (
+                  <p className="text-sm leading-relaxed text-white/80 whitespace-pre-wrap">
+                    {cxFinal}
+                    {cxPartial && <span className="text-white/35 italic">{cxPartial}</span>}
+                  </p>
+                ) : (
+                  <p className="text-white/20 text-sm italic">
+                    {cxActive
+                      ? "Transcribing… (~2 s chunks)"
+                      : callActive
+                        ? "Share system audio to transcribe the customer"
+                        : "Customer words will appear here"}
+                  </p>
+                )}
+              </div>
+              {(cxFinal || cxPartial) && (
+                <div className="px-4 pb-3 text-right">
+                  <span className="text-white/20 text-[10px] tabular-nums">
+                    {(cxFinal + " " + cxPartial).trim().split(/\s+/).filter(Boolean).length} words
+                  </span>
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Controls */}
@@ -527,7 +536,6 @@ export default function SpeechTools() {
                   : <><PhoneCall className="w-4 h-4" /> Start call</>}
               </button>
             )}
-
             {!callActive && (youFinal || cxFinal) && (
               <>
                 <button onClick={handleCopy}
@@ -539,7 +547,7 @@ export default function SpeechTools() {
                   className="flex items-center gap-1.5 text-xs font-semibold text-white/50 hover:text-white bg-white/5 hover:bg-white/10 px-3 py-2.5 rounded-xl transition">
                   <Download className="w-3.5 h-3.5" /> Save .txt
                 </button>
-                <button onClick={() => { setYouFinal(""); setYouPartial(""); setCxFinal(""); setCxPartial(""); setCallError(""); }}
+                <button onClick={() => { setYouFinal(""); setYouInterim(""); setCxFinal(""); setCxPartial(""); setCallError(""); }}
                   className="flex items-center gap-1.5 text-xs font-semibold text-white/25 hover:text-red-400/70 transition px-2 py-2.5 rounded-xl hover:bg-white/5">
                   <Trash2 className="w-3.5 h-3.5" /> Clear
                 </button>
