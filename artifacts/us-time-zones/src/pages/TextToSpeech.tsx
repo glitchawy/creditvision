@@ -35,7 +35,6 @@ interface Track { id: string; name: string; url: string; type: string; }
 /* ── Paste & Summarize — standalone section ─────────────────────── */
 function PasteSummarize() {
   const [text, setText]           = useState("");
-  const [lang, setLang]           = useState<"en" | "es">("en");
   const [loading, setLoading]     = useState(false);
   const [result, setResult]       = useState("");
   const [error, setError]         = useState("");
@@ -49,7 +48,7 @@ function PasteSummarize() {
       const res = await fetch("/api/summarize", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ you: text, customer: "", language: lang }),
+        body: JSON.stringify({ you: text, customer: "" }),
       });
       const data = await res.json() as { summary?: string; error?: string };
       if (!res.ok) throw new Error(data.error ?? "Server error");
@@ -64,19 +63,9 @@ function PasteSummarize() {
 
   return (
     <section className="flex flex-col gap-4">
-      <div className="flex items-center justify-between flex-wrap gap-2">
-        <div className="flex items-center gap-2">
-          <ClipboardList className="w-4 h-4 text-amber-400" />
-          <h2 className="text-sm font-bold uppercase tracking-widest text-white/40">Paste &amp; Summarize</h2>
-        </div>
-        <div className="flex items-center bg-white/5 rounded-xl p-0.5">
-          {(["en", "es"] as const).map(l => (
-            <button key={l} onClick={() => setLang(l)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${lang === l ? "bg-amber-600 text-white shadow" : "text-white/30 hover:text-white/60"}`}>
-              {l === "en" ? "🇺🇸 EN" : "🇲🇽 ES"}
-            </button>
-          ))}
-        </div>
+      <div className="flex items-center gap-2">
+        <ClipboardList className="w-4 h-4 text-amber-400" />
+        <h2 className="text-sm font-bold uppercase tracking-widest text-white/40">Paste &amp; Summarize</h2>
       </div>
       <div className="bg-[#0d1b30] border border-white/8 rounded-2xl overflow-hidden flex flex-col">
         <textarea

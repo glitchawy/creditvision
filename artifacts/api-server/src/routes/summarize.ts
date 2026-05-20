@@ -12,8 +12,6 @@ router.post("/summarize", async (req, res) => {
     return;
   }
 
-  const isSpanish = language === "es";
-
   const transcript = [
     you?.trim() ? `Agent: ${you.trim()}` : null,
     customer?.trim() ? `Customer: ${customer.trim()}` : null,
@@ -22,10 +20,11 @@ router.post("/summarize", async (req, res) => {
     .join("\n\n");
 
   const systemPrompt =
-    "You are a call center assistant. Given a call transcript, write a concise CRM call note in 3–5 bullet points. " +
+    "You are a call center assistant. Given a call transcript (which may be in any language), " +
+    "write a concise CRM call note in 3–5 bullet points. " +
     "Cover: what the customer called about, key details discussed, any action items or next steps, and the outcome. " +
     "Be factual and brief. Use plain bullet points starting with '•'. No headers, no filler. " +
-    (isSpanish ? "Write your entire response in Spanish." : "Write your entire response in English.");
+    "Always write your response in English, regardless of the language of the transcript.";
 
   const completion = await openai.chat.completions.create({
     model: "gpt-5-mini",
