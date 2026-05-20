@@ -35,6 +35,7 @@ interface Track { id: string; name: string; url: string; type: string; }
 /* ── Paste & Summarize — standalone section ─────────────────────── */
 function PasteSummarize() {
   const [text, setText]           = useState("");
+  const [lang, setLang]           = useState<"en" | "es">("en");
   const [loading, setLoading]     = useState(false);
   const [result, setResult]       = useState("");
   const [error, setError]         = useState("");
@@ -48,7 +49,7 @@ function PasteSummarize() {
       const res = await fetch("/api/summarize", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ you: text, customer: "" }),
+        body: JSON.stringify({ you: text, customer: "", language: lang }),
       });
       const data = await res.json() as { summary?: string; error?: string };
       if (!res.ok) throw new Error(data.error ?? "Server error");
@@ -63,9 +64,19 @@ function PasteSummarize() {
 
   return (
     <section className="flex flex-col gap-4">
-      <div className="flex items-center gap-2">
-        <ClipboardList className="w-4 h-4 text-amber-400" />
-        <h2 className="text-sm font-bold uppercase tracking-widest text-white/40">Paste &amp; Summarize</h2>
+      <div className="flex items-center justify-between flex-wrap gap-2">
+        <div className="flex items-center gap-2">
+          <ClipboardList className="w-4 h-4 text-amber-400" />
+          <h2 className="text-sm font-bold uppercase tracking-widest text-white/40">Paste &amp; Summarize</h2>
+        </div>
+        <div className="flex items-center bg-white/5 rounded-xl p-0.5">
+          {(["en", "es"] as const).map(l => (
+            <button key={l} onClick={() => setLang(l)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${lang === l ? "bg-amber-600 text-white shadow" : "text-white/30 hover:text-white/60"}`}>
+              {l === "en" ? "🇺🇸 EN" : "🇲🇽 ES"}
+            </button>
+          ))}
+        </div>
       </div>
       <div className="bg-[#0d1b30] border border-white/8 rounded-2xl overflow-hidden flex flex-col">
         <textarea
@@ -133,6 +144,8 @@ export default function SpeechTools() {
   const [callActive, setCallActive]   = useState(false);
   const callActiveRef                 = useRef(false);
   const [callStart, setCallStart]     = useState<number | null>(null);
+  const [callLang, setCallLang]       = useState<"en" | "es">("en");
+  const callLangRef                   = useRef<"en" | "es">("en");
 
   const [youFinal, setYouFinal]       = useState("");
   const [youInterim, setYouInterim]   = useState("");
@@ -155,14 +168,14 @@ export default function SpeechTools() {
   useEffect(() => { youFinalRef.current = youFinal; }, [youFinal]);
   useEffect(() => { cxFinalRef.current = cxFinal; }, [cxFinal]);
 
-  async function fetchSummary(you: string, cx: string) {
+  async function fetchSummary(you: string, cx: string, language: "en" | "es" = "en") {
     if (!you.trim() && !cx.trim()) return;
     setSummary(""); setSummaryError(""); setSummaryLoading(true);
     try {
       const res = await fetch("/api/summarize", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ you, customer: cx }),
+        body: JSON.stringify({ you, customer: cx, language }),
       });
       const data = await res.json() as { summary?: string; error?: string };
       if (!res.ok) throw new Error(data.error ?? "Server error");
@@ -191,10 +204,13 @@ export default function SpeechTools() {
   }, []);
   useEffect(() => () => stopAll(), [stopAll]);
 
+  useEffect(() => { callLangRef.current = callLang; }, [callLang]);
+
   /* ── Start call ─────────────────────────────────────────────── */
   function startCall() {
     if (!SR) return;
     setYouFinal(""); setYouInterim(""); setCxFinal(""); setCxInterim("");
+    setSummary(""); setSummaryError("");
     setCallStart(Date.now());
     callActiveRef.current = true;
     setCallActive(true);
@@ -202,7 +218,7 @@ export default function SpeechTools() {
     const r = new SR();
     r.continuous = true;
     r.interimResults = true;
-    r.lang = "en-US";
+    r.lang = callLangRef.current === "es" ? "es-MX" : "en-US";
     r.onresult = (e: AnyT) => {
       let fin = "", int = "";
       for (let i = e.resultIndex; i < e.results.length; i++) {
@@ -321,12 +337,26 @@ export default function SpeechTools() {
               <PhoneCall className="w-4 h-4 text-emerald-400" />
               <h2 className="text-sm font-bold uppercase tracking-widest text-white/40">Live Call Transcription</h2>
             </div>
-            {callActive && (
-              <div className="flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
-                <span className="text-xs font-bold text-red-400 tabular-nums">{fmtElapsed(callStart)}</span>
-              </div>
-            )}
+            <div className="flex items-center gap-3">
+              {/* Language toggle */}
+              {!callActive && (
+                <div className="flex items-center bg-white/5 rounded-xl p-0.5">
+                  {(["en", "es"] as const).map(l => (
+                    <button key={l} onClick={() => setCallLang(l)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${callLang === l ? "bg-sky-600 text-white shadow" : "text-white/30 hover:text-white/60"}`}>
+                      {l === "en" ? "🇺🇸 EN" : "🇲🇽 ES"}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {callActive && (
+                <div className="flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
+                  <span className="text-xs font-bold text-red-400 tabular-nums">{fmtElapsed(callStart)}</span>
+                  <span className="text-[10px] text-white/20 ml-1">{callLang === "es" ? "ES" : "EN"}</span>
+                </div>
+              )}
+            </div>
           </div>
 
           {/* You — full width */}
@@ -360,11 +390,11 @@ export default function SpeechTools() {
           <div className="flex items-center gap-3 flex-wrap">
             {callActive ? (
               <button onClick={() => {
-                // Read state directly before stopAll clears interim
-                const you = youFinalRef.current || youFinal;
-                const cx  = cxFinalRef.current  || cxFinal;
+                const you  = youFinalRef.current || youFinal;
+                const cx   = cxFinalRef.current  || cxFinal;
+                const lang = callLangRef.current;
                 stopAll();
-                if (you.trim() || cx.trim()) fetchSummary(you, cx);
+                if (you.trim() || cx.trim()) fetchSummary(you, cx, lang);
               }} className="flex items-center gap-2 bg-red-600 hover:bg-red-500 text-white font-bold px-6 py-3 rounded-xl transition text-sm shadow-lg shadow-red-900/30">
                 <PhoneOff className="w-4 h-4" /> End call
               </button>
