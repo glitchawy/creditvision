@@ -330,12 +330,15 @@ function BonusCard({ summary, competitionBonusCents = 0 }: { summary: Enrollment
           eligible={kuberBonus.eligible} monthlyMet={kuberBonus.monthlyMet} todayActivityMet={kuberBonus.todayActivityMet}
           rows={kuberRows} total={kuberBonus.total}
         >
-          <span className={`flex items-center gap-1 font-semibold ${kuberBonus.conversionRate >= 10 ? "text-green-400" : "text-white/40"}`}>
-            {kuberBonus.conversionRate >= 10 ? <CheckCircle className="w-3 h-3" /> : <AlertCircle className="w-3 h-3" />}
-            ≥10% conversion ({kuberBonus.conversionRate.toFixed(1)}%)
+          <span className={`flex items-center gap-1 font-semibold ${kuberBonus.conversionRate >= 10 ? "text-violet-300" : "text-white/35"}`}>
+            {kuberBonus.conversionRate >= 10 ? <CheckCircle className="w-3 h-3 text-violet-400" /> : <AlertCircle className="w-3 h-3 text-white/25" />}
+            {kuberBonus.conversionRate.toFixed(1)}% conversion
+            {kuberBonus.conversionRate >= 10
+              ? <span className="text-[10px] text-violet-400/70 font-normal ml-0.5">· rate bonus unlocked</span>
+              : <span className="text-[10px] text-white/25 font-normal ml-0.5">· reach 10%+ for rate bonus</span>}
           </span>
           {leadsAssigned === 0 && (
-            <span className="text-amber-400/70 text-[10px] w-full">Enter your leads assigned count below</span>
+            <span className="text-amber-400/70 text-[10px] w-full">Enter your leads assigned count below to track conversion</span>
           )}
         </BonusPlanSection>
       )}
@@ -493,7 +496,8 @@ function BonusStructureCard({ plan }: { plan: Plan }) {
                 </div>
               </div>
               <div className="bg-white/3 border border-white/5 rounded-xl px-4 py-2.5 text-xs text-white/35">
-                <span className="text-white/50 font-semibold">Eligibility requirements:</span> 10%+ conversion rate · 100 daily calls · 2h 30m talk time
+                <span className="text-white/50 font-semibold">Eligibility requirements:</span> At least 1 enrollment · 100 daily calls · 2h 30m talk time
+                <span className="block mt-1 text-violet-400/50">10%+ conversion rate unlocks additional per-enrollment &amp; accelerator bonuses</span>
               </div>
             </div>
           )}
@@ -643,12 +647,11 @@ function GoalPanel({ today, enrollSummary, session }: { today: TodayStats; enrol
     { done: debtDone, label: "$25,000 enrolled debt",   detail: `${fmtMoney(2_500_000 - totalDebt)} more needed`, urgent: false },
     { done: dealMin,  label: "2 deals minimum",         detail: `${2 - rmsCount} more deal${2 - rmsCount !== 1 ? "s" : ""} needed`, urgent: false },
   ] : plan === "Kuber" ? [
-    { done: convDone,        label: "10%+ conversion rate",  detail: leadsAssigned === 0 ? "Enter leads assigned below" : `Current: ${convRate.toFixed(1)}%`, urgent: !convDone },
-    { done: kuberCount > 0,  label: "At least 1 enrollment", detail: "Log enrollments below", urgent: false },
+    { done: kuberCount > 0, label: "At least 1 enrollment", detail: "Log enrollments below", urgent: false },
   ] : [
-    { done: debtDone, label: `$25k debt · RMS (${rmsCount} deals)`,   detail: `${fmtMoney(2_500_000 - totalDebt)} more needed`, urgent: false },
-    { done: dealMin,  label: "2 RMS deals minimum",                    detail: `${2 - rmsCount} more needed`, urgent: false },
-    { done: convDone, label: "10%+ rate · Kuber",                      detail: leadsAssigned === 0 ? "Enter leads assigned" : `${convRate.toFixed(1)}% currently`, urgent: !convDone },
+    { done: debtDone, label: `$25k debt · RMS (${rmsCount} deals)`, detail: `${fmtMoney(2_500_000 - totalDebt)} more needed`, urgent: false },
+    { done: dealMin,  label: "2 RMS deals minimum",                  detail: `${2 - rmsCount} more needed`, urgent: false },
+    { done: kuberCount > 0, label: "At least 1 Kuber enrollment",   detail: "Log enrollments below", urgent: false },
   ];
 
   const allGoals  = [...dailyGoals, ...monthlyGoals];

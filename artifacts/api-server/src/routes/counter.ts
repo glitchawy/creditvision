@@ -133,7 +133,9 @@ function calcKuberBonus(
 
   const total = conversionBonus + volumeBonus + acceleratorBonus + pushBonus;
 
-  const monthlyMet       = conversionRate >= 10 && dealCount > 0;
+  // Conversion rate is a bonus booster, NOT an eligibility gate.
+  // Volume bonus and Final 5-day push are always earnable with at least 1 enrollment.
+  const monthlyMet       = dealCount > 0;
   const todayActivityMet = todayCallCount >= DAILY_CALL_MIN && todayTalkSeconds >= DAILY_TALK_MIN;
   const eligible         = monthlyMet && todayActivityMet;
 
