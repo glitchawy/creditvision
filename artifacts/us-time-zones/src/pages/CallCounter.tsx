@@ -1,9 +1,9 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import {
   Phone, Plus, Clock, Target, Trash2, TrendingUp,
-  LogIn, UserPlus, LogOut, History, ChevronDown, ChevronUp,
+  LogIn, UserPlus, LogOut, History, ChevronDown, ChevronUp, ChevronLeft, ChevronRight,
   DollarSign, Trophy, CheckCircle, XCircle, AlertCircle, ListChecks, Settings, X,
-  Award, Pencil, Shield,
+  Award, Pencil, Shield, Calendar,
 } from "lucide-react";
 
 /* ─── Constants ─────────────────────────────────────────────── */
@@ -208,6 +208,17 @@ function fmtMoney(cents: number) {
   return "$" + (cents / 100).toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 0 });
 }
 function currentMonth() { return new Date().toLocaleDateString("en-CA").slice(0, 7); }
+function formatMonthLabel(m: string) {
+  return new Date(m + "-15").toLocaleDateString("en-US", { month: "long", year: "numeric" });
+}
+function prevMonth(m: string) {
+  const [y, mo] = m.split("-").map(Number);
+  return mo === 1 ? `${y - 1}-12` : `${y}-${String(mo - 1).padStart(2, "0")}`;
+}
+function nextMonth(m: string) {
+  const [y, mo] = m.split("-").map(Number);
+  return mo === 12 ? `${y + 1}-01` : `${y}-${String(mo + 1).padStart(2, "0")}`;
+}
 
 /* ─── Progress ring ─────────────────────────────────────────── */
 function Ring({ pct, size = 120, stroke = 10, color }: { pct: number; size?: number; stroke?: number; color: string }) {
@@ -1209,6 +1220,7 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
   const [editError, setEditError] = useState("");
   const [editSaving, setEditSaving] = useState(false);
   const [callBulkInput, setCallBulkInput] = useState("");
+  const [selectedMonth, setSelectedMonth] = useState(currentMonth());
   const [competitions, setCompetitions] = useState<Competition[]>([]);
   const [adminSecret, setAdminSecret] = useState("");
   const [adminUnlocked, setAdminUnlocked] = useState(false);
@@ -1219,15 +1231,16 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
   const syncTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const todayRef  = useRef<TodayStats>({ callCount: 0, talkSeconds: 0 });
 
-  const isKuber = session.plan === "Kuber" || session.plan === "Both";
+  const isKuber    = session.plan === "Kuber" || session.plan === "Both";
+  const isPastMonth = selectedMonth !== currentMonth();
 
   const loadEnrollments = useCallback(() => {
-    apiGet(`/counter/users/${session.id}/enrollments?month=${currentMonth()}`).then(setEnrollSummary).catch(() => {});
-  }, [session.id]);
+    apiGet(`/counter/users/${session.id}/enrollments?month=${selectedMonth}`).then(setEnrollSummary).catch(() => {});
+  }, [session.id, selectedMonth]);
 
   const loadCompetitions = useCallback(() => {
-    apiGet(`/counter/competitions?month=${currentMonth()}`).then(setCompetitions).catch(() => {});
-  }, []);
+    apiGet(`/counter/competitions?month=${selectedMonth}`).then(setCompetitions).catch(() => {});
+  }, [selectedMonth]);
 
   async function handleAdminUnlock() {
     if (!adminInput.trim()) return;
@@ -1381,7 +1394,7 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
       <div className="max-w-6xl mx-auto flex flex-col gap-6">
 
         {/* Header — full width */}
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between flex-wrap gap-3">
           <div>
             <h1 className="text-2xl font-extrabold tracking-tight">
               Call Counter {syncing && <span className="ml-2 text-xs font-normal text-white/30 align-middle">saving…</span>}
@@ -1398,6 +1411,25 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
             </p>
           </div>
           <div className="flex items-center gap-2">
+            {/* Month switcher */}
+            <div className="flex items-center gap-1 bg-[#0d1b30] border border-white/10 rounded-xl px-1 py-1">
+              <button onClick={() => setSelectedMonth(prevMonth(selectedMonth))}
+                className="p-1.5 rounded-lg hover:bg-white/8 text-white/40 hover:text-white/70 transition">
+                <ChevronLeft className="w-3.5 h-3.5" />
+              </button>
+              <div className="flex items-center gap-1.5 px-2">
+                <Calendar className="w-3 h-3 text-white/30" />
+                <input type="month" value={selectedMonth}
+                  onChange={(e) => setSelectedMonth(e.target.value)}
+                  max={currentMonth()}
+                  className="bg-transparent text-white text-xs font-semibold focus:outline-none [color-scheme:dark] cursor-pointer" />
+              </div>
+              <button onClick={() => { if (selectedMonth < currentMonth()) setSelectedMonth(nextMonth(selectedMonth)); }}
+                disabled={selectedMonth >= currentMonth()}
+                className="p-1.5 rounded-lg hover:bg-white/8 text-white/40 hover:text-white/70 disabled:opacity-25 disabled:cursor-not-allowed transition">
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
             <button onClick={() => { setAdminModalOpen(true); setAdminInput(""); setAdminError(""); }}
               title={adminUnlocked ? "Admin mode active" : "Admin login"}
               className={`flex items-center gap-1.5 text-xs transition px-3 py-2 rounded-lg hover:bg-white/8 ${adminUnlocked ? "text-yellow-400/70 hover:text-yellow-300" : "text-white/20 hover:text-white/50"}`}>
@@ -1515,6 +1547,21 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
           </div>
         )}
 
+        {/* Past-month read-only banner */}
+        {isPastMonth && (
+          <div className="flex items-center gap-3 bg-amber-500/8 border border-amber-500/20 rounded-xl px-4 py-3 text-amber-300/80 text-sm">
+            <Calendar className="w-4 h-4 shrink-0 text-amber-400/70" />
+            <div>
+              <span className="font-bold">Viewing {formatMonthLabel(selectedMonth)}</span>
+              <span className="text-amber-400/50 ml-2 text-xs">Read-only — switch back to {formatMonthLabel(currentMonth())} to log activity</span>
+            </div>
+            <button onClick={() => setSelectedMonth(currentMonth())}
+              className="ml-auto text-xs bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/25 text-amber-300 font-semibold px-3 py-1.5 rounded-lg transition whitespace-nowrap">
+              Go to current month
+            </button>
+          </div>
+        )}
+
         {/* Two-column: main content + sticky goal sidebar */}
         <div className="grid grid-cols-1 xl:grid-cols-[1fr_300px] gap-6 items-start">
         <div className="flex flex-col gap-8">
@@ -1541,6 +1588,8 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
                 ? <span className="text-green-400 text-sm font-bold">🎉 Target reached!</span>
                 : <span className="text-white/35 text-xs">{TARGET_CALLS - today.callCount} calls to go</span>}
             </div>
+            {!isPastMonth && (
+            <>
             <button onClick={() => updateCalls(1)}
               className="w-full bg-sky-600 hover:bg-sky-500 active:bg-sky-700 text-white font-bold py-3 rounded-xl transition flex items-center justify-center gap-2 text-sm">
               <Plus className="w-4 h-4" /> I took a call
@@ -1568,6 +1617,8 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
                   <button onClick={() => setConfirmResetCalls(true)} className="text-white/20 hover:text-red-400/60 text-xs transition">reset to 0</button>
                 )}
               </div>
+            )}
+            </>
             )}
           </div>
 
@@ -1606,6 +1657,7 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
         </div>
 
         {/* ── Section 2: Log talk time ──────────────────────────── */}
+        {!isPastMonth && (
         <section className="bg-[#0d1b30] border border-white/8 rounded-2xl p-6 flex flex-col gap-5">
           <div className="text-xs font-bold text-white/40 uppercase tracking-widest flex items-center gap-2">
             <TrendingUp className="w-3.5 h-3.5" /> Log Talk Time
@@ -1643,12 +1695,13 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
             </div>
           )}
         </section>
+        )}
 
         {/* ── Section 3: Enrollment tracker ────────────────────── */}
         <section className="bg-[#0d1b30] border border-white/8 rounded-2xl p-6 flex flex-col gap-5">
           <div className="flex items-center justify-between">
             <div className="text-xs font-bold text-white/40 uppercase tracking-widest flex items-center gap-2">
-              <DollarSign className="w-3.5 h-3.5 text-emerald-400" /> Enrollments — {new Date().toLocaleDateString("en-US", { month: "long", year: "numeric" })}
+              <DollarSign className="w-3.5 h-3.5 text-emerald-400" /> Enrollments — {formatMonthLabel(selectedMonth)}
             </div>
             {enrollSummary && (
               <div className="flex items-center gap-3 text-xs text-white/40">
@@ -1674,7 +1727,9 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
             )}
           </div>
 
-          {/* Log enrollment form */}
+          {/* Log enrollment form — hidden when viewing a past month */}
+          {!isPastMonth && (
+          <>
           <form onSubmit={logEnrollment} className="flex flex-col gap-2">
             {/* Plan toggle — only for "Both" users */}
             {session.plan === "Both" && (
@@ -1736,6 +1791,8 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
                 </button>
               </form>
             </div>
+          )}
+          </>
           )}
 
           {/* Enrollment list */}
