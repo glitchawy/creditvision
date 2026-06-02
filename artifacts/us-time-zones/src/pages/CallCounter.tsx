@@ -1553,7 +1553,7 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
             <Calendar className="w-4 h-4 shrink-0 text-amber-400/70" />
             <div>
               <span className="font-bold">Viewing {formatMonthLabel(selectedMonth)}</span>
-              <span className="text-amber-400/50 ml-2 text-xs">Read-only — switch back to {formatMonthLabel(currentMonth())} to log activity</span>
+              <span className="text-amber-400/50 ml-2 text-xs">Enrollments are editable — today's call &amp; talk tracking is locked to the current month</span>
             </div>
             <button onClick={() => setSelectedMonth(currentMonth())}
               className="ml-auto text-xs bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/25 text-amber-300 font-semibold px-3 py-1.5 rounded-lg transition whitespace-nowrap">
@@ -1727,9 +1727,7 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
             )}
           </div>
 
-          {/* Log enrollment form — hidden when viewing a past month */}
-          {!isPastMonth && (
-          <>
+          {/* Log enrollment form */}
           <form onSubmit={logEnrollment} className="flex flex-col gap-2">
             {/* Plan toggle — only for "Both" users */}
             {session.plan === "Both" && (
@@ -1791,8 +1789,6 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
                 </button>
               </form>
             </div>
-          )}
-          </>
           )}
 
           {/* Enrollment list */}
