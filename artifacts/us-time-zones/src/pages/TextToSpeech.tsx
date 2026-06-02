@@ -3,7 +3,7 @@ import {
   Mic, Square, Copy, Check, Trash2, Download,
   Music, Play, Pause, Volume2, VolumeX, SkipBack, SkipForward,
   Upload, ChevronLeft, ChevronRight, PhoneCall, PhoneOff, User,
-  Loader2, ClipboardList,
+  Loader2, ClipboardList, Zap, ChevronDown, ChevronUp,
 } from "lucide-react";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -157,6 +157,57 @@ export default function SpeechTools() {
   useEffect(() => { youFinalRef.current = youFinal; }, [youFinal]);
   useEffect(() => { cxFinalRef.current = cxFinal; }, [cxFinal]);
 
+  /* ── Auto mode ───────────────────────────────────────────────── */
+  const SIGNAL_STORAGE_KEY = "tts-signal-code";
+  const [autoMode, setAutoMode]         = useState(false);
+  const [autoStatus, setAutoStatus]     = useState<"waiting" | "on-call">("waiting");
+  const [signalCode, setSignalCode]     = useState("");
+  const [codeCopied, setCodeCopied]     = useState(false);
+  const [showSetup, setShowSetup]       = useState(false);
+  const lastSignalAtRef                 = useRef(0);
+
+  // Initialise signal code: prefer counter session id, else generate one
+  useEffect(() => {
+    try {
+      const session = JSON.parse(localStorage.getItem("counter-session-v1") ?? "null") as { id?: string } | null;
+      if (session?.id) { setSignalCode(session.id); return; }
+    } catch { /* */ }
+    let code = localStorage.getItem(SIGNAL_STORAGE_KEY) ?? "";
+    if (!code) { code = crypto.randomUUID(); localStorage.setItem(SIGNAL_STORAGE_KEY, code); }
+    setSignalCode(code);
+  }, []);
+
+  // Stable refs for callbacks used inside polling interval
+  const startCallRef   = useRef<() => void>(() => {});
+  const stopAllRef     = useRef<() => void>(() => {});
+  const fetchSummaryRef = useRef<(y: string, c: string, l: "en" | "es") => void>(() => {});
+
+  // Polling: fires every second when auto mode is active
+  useEffect(() => {
+    if (!autoMode || !signalCode) return;
+    const id = setInterval(async () => {
+      try {
+        const res  = await fetch(`/api/counter/call-signal/${encodeURIComponent(signalCode)}`);
+        const data = await res.json() as { event: string; updatedAt: number };
+        if (data.updatedAt <= lastSignalAtRef.current) return;
+        if (data.event === "call_start" && !callActiveRef.current) {
+          lastSignalAtRef.current = data.updatedAt;
+          startCallRef.current();
+          setAutoStatus("on-call");
+        } else if (data.event === "call_end" && callActiveRef.current) {
+          lastSignalAtRef.current = data.updatedAt;
+          const you  = youFinalRef.current;
+          const cx   = cxFinalRef.current;
+          const lang = callLangRef.current;
+          stopAllRef.current();
+          if (you.trim() || cx.trim()) fetchSummaryRef.current(you, cx, lang);
+          setAutoStatus("waiting");
+        }
+      } catch { /* */ }
+    }, 1000);
+    return () => clearInterval(id);
+  }, [autoMode, signalCode]);
+
   async function fetchSummary(you: string, cx: string, language: "en" | "es" = "en") {
     if (!you.trim() && !cx.trim()) return;
     setSummary(""); setSummaryError(""); setSummaryLoading(true);
@@ -175,6 +226,8 @@ export default function SpeechTools() {
       setSummaryLoading(false);
     }
   }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { fetchSummaryRef.current = fetchSummary; });
 
   /* ── Timer ──────────────────────────────────────────────────── */
   useEffect(() => {
@@ -191,6 +244,7 @@ export default function SpeechTools() {
     srRef.current = null;
     setCallActive(false); setYouInterim(""); setCxInterim("");
   }, []);
+  useEffect(() => { stopAllRef.current = stopAll; }, [stopAll]);
   useEffect(() => () => stopAll(), [stopAll]);
 
   useEffect(() => { callLangRef.current = callLang; }, [callLang]);
@@ -228,6 +282,9 @@ export default function SpeechTools() {
     srRef.current = r;
     try { r.start(); } catch { /* */ }
   }
+  // Keep ref in sync so the polling interval always calls the latest version
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { startCallRef.current = startCall; });
 
   function handleCopy() {
     navigator.clipboard.writeText(`YOU:\n${youFinal.trim()}\n\nCUSTOMER:\n${cxFinal.trim()}`)
@@ -327,6 +384,18 @@ export default function SpeechTools() {
               <h2 className="text-sm font-bold uppercase tracking-widest text-white/40">Live Call Transcription</h2>
             </div>
             <div className="flex items-center gap-3">
+              {/* Auto mode toggle */}
+              <button
+                onClick={() => { setAutoMode(m => !m); setAutoStatus("waiting"); }}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition border ${
+                  autoMode
+                    ? "bg-violet-600/20 border-violet-500/40 text-violet-300 shadow shadow-violet-900/20"
+                    : "bg-white/5 border-white/10 text-white/30 hover:text-white/60 hover:bg-white/8"
+                }`}
+              >
+                <Zap className={`w-3.5 h-3.5 ${autoMode ? "text-violet-400" : ""}`} />
+                Auto
+              </button>
               {/* Language toggle */}
               {!callActive && (
                 <div className="flex items-center bg-white/5 rounded-xl p-0.5">
@@ -347,6 +416,92 @@ export default function SpeechTools() {
               )}
             </div>
           </div>
+
+          {/* Auto mode status panel */}
+          {autoMode && (
+            <div className="bg-violet-500/5 border border-violet-500/20 rounded-2xl overflow-hidden">
+              <div className="flex items-center gap-3 px-4 py-3">
+                <Zap className="w-4 h-4 text-violet-400 shrink-0" />
+                <div className="flex-1 min-w-0">
+                  <p className="text-xs font-bold text-violet-300">Auto mode on</p>
+                  <p className="text-[11px] text-white/40 mt-0.5">
+                    {autoStatus === "on-call"
+                      ? "Call detected — transcription running automatically"
+                      : "Watching for incoming call signal…"}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  {autoStatus === "on-call" ? (
+                    <span className="flex items-center gap-1.5 text-[11px] font-bold text-red-400">
+                      <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
+                      Recording
+                    </span>
+                  ) : (
+                    <span className="flex items-center gap-1 text-[11px] text-white/25">
+                      <span className="w-1.5 h-1.5 rounded-full bg-white/20 animate-pulse" />
+                      Waiting
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {/* Signal code row */}
+              <div className="flex items-center gap-2 px-4 py-2.5 border-t border-violet-500/10 bg-violet-500/5">
+                <span className="text-[11px] text-white/30">Your signal code:</span>
+                <code className="flex-1 font-mono text-[11px] text-violet-300 truncate">{signalCode}</code>
+                <button
+                  onClick={() => navigator.clipboard.writeText(signalCode).then(() => { setCodeCopied(true); setTimeout(() => setCodeCopied(false), 2000); })}
+                  className="flex items-center gap-1 text-[11px] text-violet-400/60 hover:text-violet-300 bg-violet-500/10 hover:bg-violet-500/20 px-2.5 py-1 rounded-lg transition"
+                >
+                  {codeCopied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                  {codeCopied ? "Copied" : "Copy"}
+                </button>
+                <button
+                  onClick={() => setShowSetup(s => !s)}
+                  className="flex items-center gap-1 text-[11px] text-white/30 hover:text-white/60 bg-white/5 hover:bg-white/8 px-2.5 py-1 rounded-lg transition"
+                >
+                  {showSetup ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+                  Setup script
+                </button>
+              </div>
+
+              {/* Collapsible Python script */}
+              {showSetup && (
+                <div className="border-t border-violet-500/10 p-4 flex flex-col gap-3">
+                  <p className="text-[11px] text-white/40 leading-relaxed">
+                    Run this script on your Windows PC. It watches the dialer window title and sends a signal here when a call starts or ends.
+                  </p>
+                  <p className="text-[11px] text-white/30">
+                    Install once: <code className="text-violet-300/70 font-mono">pip install pygetwindow requests</code>
+                  </p>
+                  <div className="relative bg-[#050c1a] border border-white/8 rounded-xl overflow-hidden">
+                    <pre className="text-[11px] font-mono text-white/60 p-4 overflow-x-auto leading-relaxed whitespace-pre">{`import re, time, requests, pygetwindow as gw
+
+PORTAL      = "${window.location.origin}/api/counter/call-signal"
+SIGNAL_CODE = "${signalCode}"
+
+# Matches "1014-Matthew Walker" OR "8505033638" (number-only)
+PATTERN = re.compile(r'(^\\d{3,6}-.+)|(^\\d{9,11}$)')
+
+active = False
+while True:
+    titles  = [t for t in gw.getAllTitles() if t]
+    ringing = any(PATTERN.match(t) for t in titles)
+    if ringing and not active:
+        active = True
+        requests.post(PORTAL, json={"userId": SIGNAL_CODE, "event": "call_start"})
+    elif not ringing and active:
+        active = False
+        requests.post(PORTAL, json={"userId": SIGNAL_CODE, "event": "call_end"})
+    time.sleep(0.5)`}</pre>
+                  </div>
+                  <p className="text-[11px] text-white/25">
+                    Save as <code className="text-white/40 font-mono">auto_transcribe.pyw</code> and double-click to run silently in the background.
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* You — full width */}
           <div className={`bg-[#0d1b30] border rounded-2xl overflow-hidden flex flex-col transition-all ${
