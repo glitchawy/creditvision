@@ -207,6 +207,9 @@ function fmtDate(d: string) {
 function fmtMoney(cents: number) {
   return "$" + (cents / 100).toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 0 });
 }
+function fmtEgp(usd: number, rate: number) {
+  return "E£" + Math.round(usd * rate).toLocaleString("en-US");
+}
 function currentMonth() { return new Date().toLocaleDateString("en-CA").slice(0, 7); }
 function formatMonthLabel(m: string) {
   return new Date(m + "-15").toLocaleDateString("en-US", { month: "long", year: "numeric" });
@@ -233,9 +236,9 @@ function Ring({ pct, size = 120, stroke = 10, color }: { pct: number; size?: num
 }
 
 /* ─── Bonus breakdown card ───────────────────────────────────── */
-function BonusPlanSection({ label, color, eligible, monthlyMet, todayActivityMet, rows, total, children }: {
+function BonusPlanSection({ label, color, eligible, monthlyMet, todayActivityMet, rows, total, egpRate, children }: {
   label: string; color: string; eligible: boolean; monthlyMet: boolean; todayActivityMet: boolean;
-  rows: { label: string; amount: number }[]; total: number; children?: React.ReactNode;
+  rows: { label: string; amount: number }[]; total: number; egpRate: number | null; children?: React.ReactNode;
 }) {
   return (
     <div className={`rounded-xl border p-4 flex flex-col gap-3 ${eligible ? "bg-[#0a1f0a] border-green-500/25" : "bg-[#070e1a] border-white/5"}`}>
@@ -271,7 +274,10 @@ function BonusPlanSection({ label, color, eligible, monthlyMet, todayActivityMet
           ))}
           <div className="border-t border-white/8 pt-2 flex items-center justify-between">
             <span className="text-sm font-bold text-white">Subtotal</span>
-            <span className="text-xl font-extrabold text-yellow-400">${total.toLocaleString()}</span>
+            <div className="flex flex-col items-end gap-0.5">
+              <span className="text-xl font-extrabold text-yellow-400">${total.toLocaleString()}</span>
+              {egpRate && <span className="text-xs text-white/35 tabular-nums">≈ {fmtEgp(total, egpRate)}</span>}
+            </div>
           </div>
         </div>
       ) : (
@@ -281,7 +287,9 @@ function BonusPlanSection({ label, color, eligible, monthlyMet, todayActivityMet
   );
 }
 
-function BonusCard({ summary, competitionBonusCents = 0 }: { summary: EnrollmentSummary; competitionBonusCents?: number }) {
+function BonusCard({ summary, competitionBonusCents = 0, egpRate = null, egpUpdated = "" }: {
+  summary: EnrollmentSummary; competitionBonusCents?: number; egpRate?: number | null; egpUpdated?: string;
+}) {
   const { dealCount, rmsDealCount, kuberDealCount, totalDebtCents, final5DayCount, leadsAssigned, plan, rmsBonus, kuberBonus } = summary;
   const rmsCount   = plan === "Both" ? rmsDealCount   : dealCount;
   const kuberCount = plan === "Both" ? kuberDealCount : dealCount;
@@ -306,13 +314,23 @@ function BonusCard({ summary, competitionBonusCents = 0 }: { summary: Enrollment
 
   return (
     <div className={`rounded-2xl border p-5 flex flex-col gap-4 ${anyEligible ? "bg-[#0a1f0a] border-green-500/30" : "bg-[#0d1b30] border-white/8"}`}>
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between flex-wrap gap-2">
         <div className="text-xs font-bold text-white/40 uppercase tracking-widest flex items-center gap-2">
           <Trophy className="w-3.5 h-3.5 text-yellow-400" /> Estimated Monthly Bonus
         </div>
-        <div className={`flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-full ${anyEligible ? "bg-green-500/15 text-green-400" : "bg-white/8 text-white/30"}`}>
-          {anyEligible ? <CheckCircle className="w-3.5 h-3.5" /> : <XCircle className="w-3.5 h-3.5" />}
-          {anyEligible ? "Bonus eligible" : "Not yet eligible"}
+        <div className="flex items-center gap-2 flex-wrap">
+          {egpRate ? (
+            <div className="flex items-center gap-1.5 bg-emerald-500/8 border border-emerald-500/20 rounded-full px-3 py-1 text-[11px] text-emerald-300/80">
+              <span className="font-bold tabular-nums">1 USD = {egpRate.toFixed(2)} EGP</span>
+              {egpUpdated && <span className="text-emerald-400/40">· {egpUpdated}</span>}
+            </div>
+          ) : (
+            <span className="text-[11px] text-white/20 italic">fetching rate…</span>
+          )}
+          <div className={`flex items-center gap-1.5 text-xs font-bold px-3 py-1 rounded-full ${anyEligible ? "bg-green-500/15 text-green-400" : "bg-white/8 text-white/30"}`}>
+            {anyEligible ? <CheckCircle className="w-3.5 h-3.5" /> : <XCircle className="w-3.5 h-3.5" />}
+            {anyEligible ? "Bonus eligible" : "Not yet eligible"}
+          </div>
         </div>
       </div>
 
@@ -321,7 +339,7 @@ function BonusCard({ summary, competitionBonusCents = 0 }: { summary: Enrollment
         <BonusPlanSection
           label="RMS Plan" color="bg-sky-500/15 text-sky-300"
           eligible={rmsBonus.eligible} monthlyMet={rmsBonus.monthlyMet} todayActivityMet={rmsBonus.todayActivityMet}
-          rows={rmsRows} total={rmsBonus.total}
+          rows={rmsRows} total={rmsBonus.total} egpRate={egpRate}
         >
           <span className={`flex items-center gap-1 font-semibold ${totalDebtCents >= 2500000 ? "text-green-400" : "text-white/40"}`}>
             {totalDebtCents >= 2500000 ? <CheckCircle className="w-3 h-3" /> : <AlertCircle className="w-3 h-3" />}
@@ -339,7 +357,7 @@ function BonusCard({ summary, competitionBonusCents = 0 }: { summary: Enrollment
         <BonusPlanSection
           label="Kuber Plan" color="bg-violet-500/15 text-violet-300"
           eligible={kuberBonus.eligible} monthlyMet={kuberBonus.monthlyMet} todayActivityMet={kuberBonus.todayActivityMet}
-          rows={kuberRows} total={kuberBonus.total}
+          rows={kuberRows} total={kuberBonus.total} egpRate={egpRate}
         >
           <span className={`flex items-center gap-1 font-semibold ${kuberBonus.conversionRate >= 10 ? "text-violet-300" : "text-white/35"}`}>
             {kuberBonus.conversionRate >= 10 ? <CheckCircle className="w-3 h-3 text-violet-400" /> : <AlertCircle className="w-3 h-3 text-white/25" />}
@@ -371,14 +389,24 @@ function BonusCard({ summary, competitionBonusCents = 0 }: { summary: Enrollment
       {plan === "Both" && (rmsRows.length > 0 || kuberRows.length > 0 || competitionBonus > 0) && (
         <div className="border-t border-white/10 pt-3 flex items-center justify-between">
           <span className="font-bold text-white text-sm">Combined Total</span>
-          <span className="text-2xl font-extrabold text-yellow-400">${grandTotal.toLocaleString()}</span>
+          <div className="flex flex-col items-end gap-0.5">
+            <span className="text-2xl font-extrabold text-yellow-400">${grandTotal.toLocaleString()}</span>
+            {egpRate && (
+              <span className="text-sm font-bold text-emerald-400/80 tabular-nums">≈ {fmtEgp(grandTotal, egpRate)}</span>
+            )}
+          </div>
         </div>
       )}
 
       {plan !== "Both" && (rmsRows.length > 0 || kuberRows.length > 0 || competitionBonus > 0) && (
         <div className="border-t border-white/8 pt-2 flex items-center justify-between">
           <span className="font-bold text-white">Total Estimated Bonus</span>
-          <span className="text-2xl font-extrabold text-yellow-400">${grandTotal.toLocaleString()}</span>
+          <div className="flex flex-col items-end gap-0.5">
+            <span className="text-2xl font-extrabold text-yellow-400">${grandTotal.toLocaleString()}</span>
+            {egpRate && (
+              <span className="text-sm font-bold text-emerald-400/80 tabular-nums">≈ {fmtEgp(grandTotal, egpRate)}</span>
+            )}
+          </div>
         </div>
       )}
 
@@ -1221,6 +1249,8 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
   const [editSaving, setEditSaving] = useState(false);
   const [callBulkInput, setCallBulkInput] = useState("");
   const [selectedMonth, setSelectedMonth] = useState(currentMonth());
+  const [egpRate, setEgpRate]       = useState<number | null>(null);
+  const [egpUpdated, setEgpUpdated] = useState("");
   const [competitions, setCompetitions] = useState<Competition[]>([]);
   const [adminSecret, setAdminSecret] = useState("");
   const [adminUnlocked, setAdminUnlocked] = useState(false);
@@ -1262,6 +1292,22 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
       setAdminVerifying(false);
     }
   }
+
+  useEffect(() => {
+    const fetchRate = async () => {
+      try {
+        const r = await fetch("https://api.exchangerate-api.com/v4/latest/USD");
+        const d = await r.json();
+        if (d.rates?.EGP) {
+          setEgpRate(d.rates.EGP);
+          setEgpUpdated(new Date().toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit" }));
+        }
+      } catch {}
+    };
+    fetchRate();
+    const rateInterval = setInterval(fetchRate, 60_000);
+    return () => clearInterval(rateInterval);
+  }, []);
 
   useEffect(() => {
     apiGet(`/counter/users/${session.id}/today`).then((d) => setToday({ callCount: d.callCount, talkSeconds: d.talkSeconds })).catch(() => {});
@@ -1831,6 +1877,8 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
               .flatMap((c) => c.awards)
               .filter((a) => a.userId === session.id)
               .reduce((s, a) => s + a.prizeCents, 0)}
+            egpRate={egpRate}
+            egpUpdated={egpUpdated}
           />
         )}
 
