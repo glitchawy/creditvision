@@ -1,0 +1,630 @@
+import { useState, useMemo, useRef, useEffect, type ReactElement } from "react";
+import {
+  BookOpen, Search, ClipboardCheck, ChevronDown, ChevronUp,
+  CheckCircle2, XCircle, AlertCircle, RotateCcw, ArrowRight,
+  ArrowLeft, Info, X,
+} from "lucide-react";
+import {
+  backends, buildSearchIndex,
+  type BackendKnowledge, type AnswerVal, type ResultType,
+} from "@/data/knowledge-data";
+
+/* ── tiny helpers ──────────────────────────────────────────────── */
+const RESULT_ICON: Record<ResultType, ReactElement> = {
+  pass: <CheckCircle2 className="w-4 h-4 text-emerald-400" />,
+  warn: <AlertCircle   className="w-4 h-4 text-amber-400"  />,
+  fail: <XCircle       className="w-4 h-4 text-red-400"    />,
+};
+const RESULT_LABEL: Record<ResultType, string> = {
+  pass: "Pass",
+  warn: "Review needed",
+  fail: "Cannot enroll",
+};
+const RESULT_ROW_BG: Record<ResultType, string> = {
+  pass: "bg-emerald-500/5 border-emerald-500/20",
+  warn: "bg-amber-500/5  border-amber-500/20",
+  fail: "bg-red-500/5    border-red-400/20",
+};
+
+/* ══════════════════════════════════════════════════════════════════
+   TAB 1 — Book of Knowledge
+══════════════════════════════════════════════════════════════════ */
+function KnowledgeBook() {
+  const [activeBackend, setActiveBackend] = useState<string>("level");
+  const [openSections, setOpenSections] = useState<Set<string>>(new Set());
+
+  const b = backends.find(x => x.id === activeBackend) ?? backends[0];
+
+  function toggleSection(key: string) {
+    setOpenSections(prev => {
+      const n = new Set(prev);
+      n.has(key) ? n.delete(key) : n.add(key);
+      return n;
+    });
+  }
+
+  function expandAll() {
+    setOpenSections(new Set(b.sections.map((_, i) => `${b.id}-${i}`)));
+  }
+  function collapseAll() { setOpenSections(new Set()); }
+
+  return (
+    <div className="flex flex-col gap-5">
+      {/* Backend selector */}
+      <div className="flex flex-wrap gap-2">
+        {backends.map(backend => (
+          <button
+            key={backend.id}
+            onClick={() => { setActiveBackend(backend.id); setOpenSections(new Set()); }}
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition border ${
+              activeBackend === backend.id
+                ? `${backend.badge} shadow-md`
+                : "bg-white/5 border-white/10 text-white/40 hover:text-white/70 hover:bg-white/8"
+            }`}
+          >
+            {backend.shortName}
+            <span className="text-[10px] font-semibold opacity-70">Fee {backend.fee}</span>
+          </button>
+        ))}
+      </div>
+
+      {/* Pinnacle note */}
+      {activeBackend === "pinnacle" && (
+        <div className="flex items-start gap-3 bg-violet-500/8 border border-violet-500/20 rounded-2xl px-4 py-3">
+          <Info className="w-4 h-4 text-violet-400 mt-0.5 shrink-0" />
+          <p className="text-sm text-white/60">
+            Pinnacle Legal P.C. uses the same debt regulations as Level Debt. The only difference is the fee (27% vs 25%).
+            Switch to <button className="text-sky-300 font-semibold hover:underline" onClick={() => setActiveBackend("level")}>Level Debt</button> to see the full guidelines.
+          </p>
+        </div>
+      )}
+
+      {/* Expand / Collapse all */}
+      <div className="flex items-center justify-between">
+        <h3 className={`text-base font-bold ${b.accent}`}>{b.name}</h3>
+        <div className="flex gap-2">
+          <button onClick={expandAll}   className="text-[11px] text-white/30 hover:text-white/60 px-3 py-1.5 rounded-lg hover:bg-white/5 transition">Expand all</button>
+          <button onClick={collapseAll} className="text-[11px] text-white/30 hover:text-white/60 px-3 py-1.5 rounded-lg hover:bg-white/5 transition">Collapse all</button>
+        </div>
+      </div>
+
+      {/* Sections */}
+      <div className="flex flex-col gap-3">
+        {b.sections.map((section, si) => {
+          const key = `${b.id}-${si}`;
+          const open = openSections.has(key);
+          return (
+            <div key={key} className={`border rounded-2xl overflow-hidden transition-all ${section.color}`}>
+              <button
+                onClick={() => toggleSection(key)}
+                className="w-full flex items-center justify-between px-5 py-3.5 text-left"
+              >
+                <span className="text-sm font-bold text-white/80">{section.title}</span>
+                {open
+                  ? <ChevronUp className="w-4 h-4 text-white/30 shrink-0" />
+                  : <ChevronDown className="w-4 h-4 text-white/30 shrink-0" />}
+              </button>
+
+              {open && (
+                <div className="px-5 pb-5 flex flex-col gap-3">
+                  {/* List items */}
+                  {section.items.length > 0 && (
+                    <ul className="flex flex-col gap-2">
+                      {section.items.map((item, ii) => (
+                        <li key={ii} className="flex items-start gap-2.5 text-sm text-white/70 leading-relaxed">
+                          <span className="mt-1.5 w-1.5 h-1.5 rounded-full bg-white/20 shrink-0" />
+                          {item}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {/* Table */}
+                  {section.table && (
+                    <div className="overflow-x-auto rounded-xl border border-white/8">
+                      <table className="w-full text-sm">
+                        <thead>
+                          <tr className="border-b border-white/8 bg-white/5">
+                            {section.table.headers.map(h => (
+                              <th key={h} className="px-4 py-2.5 text-left text-xs font-bold text-white/40 uppercase tracking-widest">{h}</th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {section.table.rows.map((row, ri) => (
+                            <tr key={ri} className="border-b border-white/5 last:border-0 hover:bg-white/3 transition">
+                              {row.map((cell, ci) => (
+                                <td key={ci} className="px-4 py-2.5 text-white/70">{cell}</td>
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                  {/* Note */}
+                  {section.note && (
+                    <div className="flex items-start gap-2 mt-1">
+                      <Info className="w-3.5 h-3.5 text-white/25 mt-0.5 shrink-0" />
+                      <p className="text-[11px] text-white/40 leading-relaxed">{section.note}</p>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/* ══════════════════════════════════════════════════════════════════
+   TAB 2 — Search
+══════════════════════════════════════════════════════════════════ */
+const searchIndex = buildSearchIndex();
+
+function SearchTab() {
+  const [query, setQuery] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => { inputRef.current?.focus(); }, []);
+
+  const results = useMemo(() => {
+    if (!query.trim()) return [];
+    const q = query.toLowerCase();
+    return searchIndex.filter(item =>
+      item.text.toLowerCase().includes(q) ||
+      item.section.toLowerCase().includes(q) ||
+      item.backend.toLowerCase().includes(q)
+    ).slice(0, 40);
+  }, [query]);
+
+  const backend = (id: string): BackendKnowledge =>
+    backends.find(b => b.id === id) ?? backends[0];
+
+  function highlight(text: string, q: string) {
+    if (!q.trim()) return <span>{text}</span>;
+    const idx = text.toLowerCase().indexOf(q.toLowerCase());
+    if (idx === -1) return <span>{text}</span>;
+    return (
+      <span>
+        {text.slice(0, idx)}
+        <mark className="bg-amber-400/25 text-amber-200 rounded px-0.5">{text.slice(idx, idx + q.length)}</mark>
+        {text.slice(idx + q.length)}
+      </span>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-5">
+      {/* Search box */}
+      <div className="relative">
+        <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-white/30" />
+        <input
+          ref={inputRef}
+          value={query}
+          onChange={e => setQuery(e.target.value)}
+          placeholder="Search guidelines… e.g. 'Discover', 'California', 'minimum debt', 'payday'"
+          className="w-full bg-[#0d1b30] border border-white/10 rounded-2xl pl-11 pr-11 py-3.5 text-sm text-white placeholder-white/20 focus:outline-none focus:border-sky-500/50 focus:ring-1 focus:ring-sky-500/20 transition"
+        />
+        {query && (
+          <button onClick={() => setQuery("")} className="absolute right-4 top-1/2 -translate-y-1/2 text-white/20 hover:text-white/50 transition">
+            <X className="w-4 h-4" />
+          </button>
+        )}
+      </div>
+
+      {/* Results count */}
+      {query.trim() && (
+        <p className="text-xs text-white/30">
+          {results.length === 0 ? "No results found" : `${results.length} result${results.length !== 1 ? "s" : ""} for "${query}"`}
+        </p>
+      )}
+
+      {/* No query state */}
+      {!query.trim() && (
+        <div className="flex flex-col items-center gap-3 py-16 text-center">
+          <Search className="w-8 h-8 text-white/10" />
+          <p className="text-white/25 text-sm">Type to search across all backend guidelines</p>
+          <div className="flex flex-wrap gap-2 justify-center mt-2">
+            {["Discover rules", "California", "minimum debt", "no-fly list", "good faith", "co-applicant", "program length"].map(s => (
+              <button key={s} onClick={() => setQuery(s)}
+                className="text-xs text-white/30 hover:text-sky-300 bg-white/5 hover:bg-sky-500/10 border border-white/8 hover:border-sky-500/20 px-3 py-1.5 rounded-lg transition">
+                {s}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Results */}
+      {results.length > 0 && (
+        <div className="flex flex-col gap-2">
+          {results.map(item => {
+            const b = backend(item.backendId);
+            return (
+              <div key={item.id} className="bg-[#0d1b30] border border-white/8 rounded-xl px-4 py-3.5 flex flex-col gap-1.5 hover:border-white/15 transition">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${b.badge}`}>{b.shortName}</span>
+                  <span className="text-[11px] text-white/30">{item.section.replace(/^[^\s]+\s/, "")}</span>
+                </div>
+                <p className="text-sm text-white/70 leading-relaxed">{highlight(item.text, query)}</p>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ══════════════════════════════════════════════════════════════════
+   TAB 3 — Verify Enrollment
+══════════════════════════════════════════════════════════════════ */
+type Answers = Record<string, AnswerVal>;
+
+function VerifyTab() {
+  const [backendId, setBackendId] = useState<string | null>(null);
+  const [stepIdx, setStepIdx]     = useState(0);
+  const [answers, setAnswers]     = useState<Answers>({});
+  const [done, setDone]           = useState(false);
+  const [showGuide, setShowGuide] = useState<string | null>(null);
+
+  const verifyBackends = backends.filter(b => b.steps.length > 0);
+  const b = backendId ? backends.find(x => x.id === backendId) : null;
+  const steps = b?.steps ?? [];
+  const step  = steps[stepIdx];
+
+  function reset() {
+    setBackendId(null); setStepIdx(0); setAnswers({}); setDone(false); setShowGuide(null);
+  }
+
+  function answer(qid: string, val: AnswerVal) {
+    setAnswers(prev => ({ ...prev, [qid]: val }));
+  }
+
+  function getResult(qid: string, val: AnswerVal): ResultType | null {
+    const q = steps.flatMap(s => s.qs).find(x => x.id === qid);
+    if (!q || !val) return null;
+    if (val === "yes") return q.yesResult;
+    if (val === "no")  return q.noResult;
+    if (val === "na" && q.naResult) return q.naResult;
+    return null;
+  }
+
+  // Check if all questions in current step are answered
+  const stepComplete = step?.qs.every(q => answers[q.id] !== undefined) ?? false;
+
+  // Build summary
+  const allQs = steps.flatMap(s => s.qs);
+  const summaryItems = allQs.map(q => {
+    const val = answers[q.id] ?? null;
+    const result = getResult(q.id, val);
+    return { q, val, result };
+  });
+  const hasFail = summaryItems.some(x => x.result === "fail");
+  const hasWarn = summaryItems.some(x => x.result === "warn");
+  const overallResult: ResultType = hasFail ? "fail" : hasWarn ? "warn" : "pass";
+
+  /* ── Backend picker ──────────────────────────────────────────── */
+  if (!backendId) {
+    return (
+      <div className="flex flex-col gap-6">
+        <div className="flex flex-col gap-2">
+          <h3 className="text-sm font-bold text-white/60 uppercase tracking-widest">Select backend to verify</h3>
+          <p className="text-xs text-white/30">The verification checklist will walk you through every requirement for the selected backend.</p>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {verifyBackends.map(vb => (
+            <button key={vb.id} onClick={() => setBackendId(vb.id)}
+              className={`flex flex-col items-start gap-2 p-5 rounded-2xl border transition text-left group ${vb.badge} hover:scale-[1.01] active:scale-100`}>
+              <div className="flex items-center justify-between w-full">
+                <span className={`text-base font-bold ${vb.accent}`}>{vb.name}</span>
+                <ArrowRight className={`w-4 h-4 opacity-40 group-hover:opacity-80 transition ${vb.accent}`} />
+              </div>
+              <span className="text-[11px] text-white/40">Fee: {vb.fee} · {vb.steps.length} verification steps</span>
+            </button>
+          ))}
+          <button onClick={() => setBackendId("level")}
+            className="flex flex-col items-start gap-2 p-5 rounded-2xl border border-violet-500/30 bg-violet-500/5 hover:bg-violet-500/10 transition text-left group hover:scale-[1.01] active:scale-100">
+            <div className="flex items-center justify-between w-full">
+              <span className="text-base font-bold text-violet-300">Pinnacle Legal P.C.</span>
+              <ArrowRight className="w-4 h-4 text-violet-300 opacity-40 group-hover:opacity-80 transition" />
+            </div>
+            <span className="text-[11px] text-white/40">Fee: 27% · Same regulations as Level Debt</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  /* ── Done / Summary ──────────────────────────────────────────── */
+  if (done) {
+    return (
+      <div className="flex flex-col gap-5">
+        {/* Overall result */}
+        <div className={`flex items-center gap-3 p-5 rounded-2xl border ${RESULT_ROW_BG[overallResult]}`}>
+          <div className="w-8 h-8 flex items-center justify-center">{RESULT_ICON[overallResult]}</div>
+          <div className="flex-1">
+            <p className="text-sm font-bold text-white/80">{RESULT_LABEL[overallResult]}</p>
+            <p className="text-xs text-white/40 mt-0.5">
+              {overallResult === "pass" && "All checks passed — enrollment looks good."}
+              {overallResult === "warn" && "Some items need review before sending the contract."}
+              {overallResult === "fail" && "One or more disqualifying issues found — do not send contract."}
+            </p>
+          </div>
+          <span className={`text-xs font-bold px-3 py-1 rounded-full border ${b?.badge ?? ""}`}>{b?.shortName}</span>
+        </div>
+
+        {/* Breakdown by step */}
+        {steps.map((s) => (
+          <div key={s.title} className="bg-[#0d1b30] border border-white/8 rounded-2xl overflow-hidden">
+            <div className="px-4 py-3 border-b border-white/5">
+              <span className="text-xs font-bold text-white/40 uppercase tracking-widest">{s.title}</span>
+            </div>
+            <div className="flex flex-col divide-y divide-white/5">
+              {s.qs.map(q => {
+                const val    = answers[q.id] ?? null;
+                const result = getResult(q.id, val);
+                return (
+                  <div key={q.id} className={`flex items-start gap-3 px-4 py-3 ${result ? RESULT_ROW_BG[result] : ""}`}>
+                    <div className="mt-0.5 shrink-0">
+                      {result ? RESULT_ICON[result] : <div className="w-4 h-4 rounded-full border border-white/15" />}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-xs text-white/70 leading-relaxed">{q.q}</p>
+                      {val && (
+                        <p className="text-[10px] text-white/30 mt-0.5">
+                          Answer: <span className="font-bold text-white/50">{val === "yes" ? "Yes" : val === "no" ? "No" : q.naLabel ?? "N/A"}</span>
+                          {result && <span className="ml-2">→ {RESULT_LABEL[result]}</span>}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+
+        {/* Fail items callout */}
+        {hasFail && (
+          <div className="bg-red-500/8 border border-red-400/20 rounded-2xl p-4 flex flex-col gap-2">
+            <p className="text-xs font-bold text-red-400 uppercase tracking-widest">Disqualifying issues</p>
+            {summaryItems.filter(x => x.result === "fail").map(x => (
+              <div key={x.q.id} className="flex items-start gap-2">
+                <XCircle className="w-3.5 h-3.5 text-red-400 shrink-0 mt-0.5" />
+                <p className="text-xs text-red-300/80 leading-relaxed">{x.q.q}</p>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Warn items callout */}
+        {hasWarn && (
+          <div className="bg-amber-500/8 border border-amber-400/20 rounded-2xl p-4 flex flex-col gap-2">
+            <p className="text-xs font-bold text-amber-400 uppercase tracking-widest">Items requiring review</p>
+            {summaryItems.filter(x => x.result === "warn").map(x => (
+              <div key={x.q.id} className="flex items-start gap-2">
+                <AlertCircle className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+                <p className="text-xs text-amber-300/80 leading-relaxed">{x.q.q}</p>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <button onClick={reset}
+          className="flex items-center gap-2 self-start bg-white/5 hover:bg-white/10 border border-white/10 text-white/60 hover:text-white px-5 py-2.5 rounded-xl text-sm font-semibold transition">
+          <RotateCcw className="w-4 h-4" /> Start new verification
+        </button>
+      </div>
+    );
+  }
+
+  /* ── Step-by-step Q&A ────────────────────────────────────────── */
+  const progress = ((stepIdx) / steps.length) * 100;
+
+  return (
+    <div className="flex flex-col gap-5">
+      {/* Header */}
+      <div className="flex items-center justify-between flex-wrap gap-2">
+        <div className="flex items-center gap-3">
+          <span className={`text-xs font-bold px-2.5 py-1 rounded-full border ${b?.badge ?? ""}`}>{b?.shortName}</span>
+          <span className="text-xs text-white/30">Step {stepIdx + 1} of {steps.length}</span>
+        </div>
+        <button onClick={reset} className="text-xs text-white/20 hover:text-white/50 transition flex items-center gap-1">
+          <RotateCcw className="w-3 h-3" /> Reset
+        </button>
+      </div>
+
+      {/* Progress bar */}
+      <div className="w-full h-1.5 bg-white/8 rounded-full overflow-hidden">
+        <div className="h-full bg-gradient-to-r from-sky-500 to-emerald-500 rounded-full transition-all duration-500"
+          style={{ width: `${progress}%` }} />
+      </div>
+
+      {/* Step steps pills */}
+      <div className="flex flex-wrap gap-1.5">
+        {steps.map((s, i) => {
+          const stepAnswers = s.qs.map(q => getResult(q.id, answers[q.id] ?? null)).filter(Boolean);
+          const stepFail = stepAnswers.includes("fail");
+          const stepWarn = !stepFail && stepAnswers.includes("warn");
+          const stepDone = s.qs.every(q => answers[q.id] !== undefined);
+          return (
+            <button key={s.title}
+              onClick={() => { if (i <= stepIdx || stepComplete) setStepIdx(i); }}
+              className={`text-[10px] px-2.5 py-1 rounded-full border font-semibold transition ${
+                i === stepIdx
+                  ? "bg-sky-600/20 border-sky-500/40 text-sky-300"
+                  : stepFail
+                    ? "bg-red-500/10 border-red-400/20 text-red-400"
+                    : stepWarn
+                      ? "bg-amber-500/10 border-amber-400/20 text-amber-400"
+                      : stepDone
+                        ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-400"
+                        : "bg-white/5 border-white/8 text-white/25"
+              }`}>
+              {s.title}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Current step */}
+      <div className="bg-[#0d1b30] border border-white/8 rounded-2xl overflow-hidden">
+        <div className="px-5 py-4 border-b border-white/5 flex items-center gap-2">
+          <ClipboardCheck className="w-4 h-4 text-sky-400" />
+          <h3 className="text-sm font-bold text-white/80">{step.title}</h3>
+        </div>
+
+        <div className="flex flex-col divide-y divide-white/5">
+          {step.qs.map((q, qi) => {
+            const val    = answers[q.id] ?? null;
+            const result = getResult(q.id, val);
+            return (
+              <div key={q.id} className={`px-5 py-4 flex flex-col gap-3 transition-all ${result ? RESULT_ROW_BG[result] : ""}`}>
+                {/* Question */}
+                <div className="flex items-start gap-2">
+                  <span className="text-[11px] font-bold text-white/20 mt-0.5 w-5 shrink-0">{qi + 1}.</span>
+                  <div className="flex-1 min-w-0 flex flex-col gap-1">
+                    <p className="text-sm text-white/80 leading-relaxed">{q.q}</p>
+                    {q.guide && (
+                      <button
+                        onClick={() => setShowGuide(showGuide === q.id ? null : q.id)}
+                        className="flex items-center gap-1 text-[11px] text-sky-400/50 hover:text-sky-300 transition self-start"
+                      >
+                        <Info className="w-3 h-3" />
+                        {showGuide === q.id ? "Hide guidance" : "Show guidance"}
+                      </button>
+                    )}
+                    {showGuide === q.id && q.guide && (
+                      <div className="bg-sky-500/8 border border-sky-500/15 rounded-xl p-3 text-xs text-sky-200/70 leading-relaxed mt-1">
+                        {q.guide}
+                      </div>
+                    )}
+                  </div>
+                  {result && (
+                    <div className="shrink-0 flex items-center gap-1">
+                      {RESULT_ICON[result]}
+                    </div>
+                  )}
+                </div>
+
+                {/* Answer buttons */}
+                <div className="flex gap-2 pl-5">
+                  {(["yes", "no"] as const).map(opt => (
+                    <button
+                      key={opt}
+                      onClick={() => answer(q.id, val === opt ? null : opt)}
+                      className={`px-4 py-1.5 rounded-xl text-xs font-bold border transition ${
+                        val === opt
+                          ? opt === "yes"
+                            ? "bg-emerald-600/30 border-emerald-500/50 text-emerald-300"
+                            : "bg-red-600/30 border-red-500/50 text-red-300"
+                          : "bg-white/5 border-white/10 text-white/40 hover:text-white/70 hover:bg-white/8"
+                      }`}>
+                      {opt === "yes" ? "Yes" : "No"}
+                    </button>
+                  ))}
+                  {q.naLabel && (
+                    <button
+                      onClick={() => answer(q.id, val === "na" ? null : "na")}
+                      className={`px-4 py-1.5 rounded-xl text-xs font-bold border transition ${
+                        val === "na"
+                          ? "bg-white/15 border-white/30 text-white/70"
+                          : "bg-white/5 border-white/10 text-white/40 hover:text-white/70 hover:bg-white/8"
+                      }`}>
+                      {q.naLabel}
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Navigation */}
+      <div className="flex items-center justify-between">
+        <button
+          onClick={() => setStepIdx(i => Math.max(0, i - 1))}
+          disabled={stepIdx === 0}
+          className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold border border-white/10 text-white/40 hover:text-white hover:bg-white/5 transition disabled:opacity-20 disabled:cursor-not-allowed">
+          <ArrowLeft className="w-4 h-4" /> Back
+        </button>
+
+        {stepIdx < steps.length - 1 ? (
+          <button
+            onClick={() => setStepIdx(i => i + 1)}
+            disabled={!stepComplete}
+            className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold bg-sky-600 hover:bg-sky-500 text-white transition disabled:opacity-30 disabled:cursor-not-allowed shadow-lg shadow-sky-900/30">
+            Next <ArrowRight className="w-4 h-4" />
+          </button>
+        ) : (
+          <button
+            onClick={() => setDone(true)}
+            disabled={!stepComplete}
+            className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition disabled:opacity-30 disabled:cursor-not-allowed shadow-lg shadow-emerald-900/30">
+            <ClipboardCheck className="w-4 h-4" /> View Result
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ══════════════════════════════════════════════════════════════════
+   MAIN PAGE
+══════════════════════════════════════════════════════════════════ */
+type Tab = "knowledge" | "search" | "verify";
+
+export default function Knowledge() {
+  const [tab, setTab] = useState<Tab>("knowledge");
+
+  const tabs: { id: Tab; label: string; icon: typeof BookOpen }[] = [
+    { id: "knowledge", label: "Book of Knowledge", icon: BookOpen },
+    { id: "search",    label: "Search",             icon: Search },
+    { id: "verify",    label: "Verify Enrollment",  icon: ClipboardCheck },
+  ];
+
+  return (
+    <div className="min-h-screen bg-[#070e1a] text-white">
+      <div className="max-w-4xl mx-auto px-4 py-10 flex flex-col gap-8">
+
+        {/* Page header */}
+        <div className="flex flex-col gap-1">
+          <div className="flex items-center gap-2">
+            <BookOpen className="w-5 h-5 text-emerald-400" />
+            <h1 className="text-xl font-bold text-white">Book of Knowledge</h1>
+          </div>
+          <p className="text-sm text-white/35">Enrollment guidelines for Level Debt, Pinnacle Legal, and Arnold &amp; Smith</p>
+        </div>
+
+        {/* Tab bar */}
+        <div className="flex items-center bg-white/5 rounded-2xl p-1 gap-1">
+          {tabs.map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              onClick={() => setTab(id)}
+              className={`flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition ${
+                tab === id
+                  ? "bg-[#0d1b30] text-white shadow border border-white/8"
+                  : "text-white/35 hover:text-white/70"
+              }`}
+            >
+              <Icon className="w-4 h-4" />
+              <span className="hidden sm:inline">{label}</span>
+              <span className="sm:hidden">{id === "knowledge" ? "Knowledge" : id === "search" ? "Search" : "Verify"}</span>
+            </button>
+          ))}
+        </div>
+
+        {/* Tab content */}
+        {tab === "knowledge" && <KnowledgeBook />}
+        {tab === "search"    && <SearchTab />}
+        {tab === "verify"    && <VerifyTab />}
+
+      </div>
+    </div>
+  );
+}
