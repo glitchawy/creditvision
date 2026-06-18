@@ -14,8 +14,16 @@ There are three backends with different rules:
 KEY LEVEL DEBT / PINNACLE RULES:
 - Minimum $7,000 total debt
 - Creditor score 500+, budget positive by $250+
-- Acceptable: unsecured debt, payday/tribal loans, repossessions (no vehicle), medical/back rent <50%, private student loans <25% (not CA, not Discover, must no longer be in school), business debt (closed or not profitable), Discover <60% of total, approved secured lenders (Republic Finance, Mariner, Regional Finance, OneMain, Lendmark)
-- Unacceptable: Federal/Navient student loans, SBA loans, timeshares, IRS/taxes, alimony/child support, casino debt, Cash Call, overdraft accounts, employer debts, private student loans for CA residents
+- Acceptable: unsecured debt, payday/tribal loans, repossessions (no vehicle), medical/back rent <50%, private student loans <25% (not CA, not Discover, must no longer be in school), business debt (closed or not profitable), Discover <60% of total, approved secured lenders (Republic Finance, Mariner, Regional Finance, OneMain, Lendmark — unsecured only for those)
+- Unacceptable debt types: Federal/Navient student loans, SBA loans, timeshares, IRS/taxes, alimony/child support, casino debt, overdraft accounts, employer debts, private student loans for CA residents
+- NO-FLY CREDITORS (Level Debt & Pinnacle — full list):
+  Secured-only exclusions (unsecured IS OK): Lendmark, Mariner Finance, OneMain, Regional Finance, Republic Finance
+  Furniture/Rent-to-Own: Acceptance Now, ACIMA, Koalafi, RENT-A CENTER, Bobs Discount Furniture/Finance/Furniture, Farmers Furniture (FRMRS FURN), Nebraska Furniture
+  Home Improvement/Solar/HVAC: Aqua Finance, Enerbank, Service Finance (SVCFIN/SRVFINCO), GoodLeap, Loan Pal, SOLAR MOSAIC, PowerPay, FUTURE GREEN SERVICES, West Creek Financial
+  Credit Unions (not accepted): State Employee CU/STATEEMP, EMPOWER FCU, EDUC EMP CU, ESL CU, Garden Federal CU, Fort Worth CU, Fortera CU, Golden One CU, Hawaii CU, REDSTONE CU, WSECU, Local Government Federal CU
+  Finance Companies: AGCO Finance, Bell Finance, BHG Financial/BHG Money, Concord Servicing, Cornerstone Financial, CreditCentral, Credologi LLC, DR Bank, FCRP Capital LLC, Heights Financial, Island Finance (PR), ISPC, Kabbage Loans, LENDKEY TECHNOLOGIES, LHPCC Trust I, Omni Loans, Pioneer Loans, Preferred Loans/PREFERRED CR, Quick Help Loans, Red River Credit (REDRIVERCR), RFFC FINANCIAL, Security Finance, Southern Finance, Sun Loans, Sunset Financial, Toledo Finance, Tower Loans
+  Military: Military Star
+  Other: Goldman Sachs credit card ONLY (Apple Cards and GS Loans ARE accepted), Advance Financial, ALLEVIATE TAX LLC, KIKOFF, Opensky, Robinhood, Yendo, HC ROYA/HYCITE/Royal Prestige, Matco Tools Financing/Matco Fin, PINNACLE FINANCIAL GROUP, Popular Bank/Banco Popular (PR), Snap On Credit
 - Discover rule: CANNOT exceed 60% of total; draft = (Discover balance × 70%) ÷ 24
 - Program terms: <$10k=12-24mo, $10-12.5k=12-30mo, $12.5-15k=12-36mo, $15-25k=12-42mo, $25-35k=12-48mo, $35-50k=12-54mo, $50k+=12-60mo
 - Fee: Level Debt 25%, Pinnacle Legal 27%
