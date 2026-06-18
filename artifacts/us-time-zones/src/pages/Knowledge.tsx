@@ -1,8 +1,9 @@
-import { useState, useMemo, useRef, useEffect, type ReactElement } from "react";
+import { useState, useMemo, useRef, useEffect, useCallback, type ReactElement } from "react";
 import {
   BookOpen, Search, ClipboardCheck, ChevronDown, ChevronUp,
   CheckCircle2, XCircle, AlertCircle, RotateCcw, ArrowRight,
   ArrowLeft, Info, X, MessageCircle, Send, Bot, Loader2, Sparkles,
+  History, RefreshCw, User, Users, ChevronRight,
 } from "lucide-react";
 import {
   backends, buildSearchIndex,
@@ -939,18 +940,276 @@ function AIAssistantTab() {
 }
 
 /* ══════════════════════════════════════════════════════════════════
+   TAB 5 — Verification History
+══════════════════════════════════════════════════════════════════ */
+interface VerifRecord {
+  id: string;
+  enrollmentId: string;
+  backendId: string;
+  backendName: string;
+  overallResult: string;
+  answers: Record<string, string>;
+  agentUsername: string | null;
+  createdAt: string;
+}
+
+const RESULT_COLOR: Record<string, string> = {
+  pass: "bg-emerald-500/15 border-emerald-500/30 text-emerald-300",
+  warn: "bg-amber-500/15  border-amber-500/30  text-amber-300",
+  fail: "bg-red-500/15    border-red-500/30    text-red-300",
+};
+const RESULT_DOT: Record<string, string> = {
+  pass: "bg-emerald-400",
+  warn: "bg-amber-400",
+  fail: "bg-red-400",
+};
+
+const allStepsMap: Record<string, { backendId: string; stepTitle: string; qs: typeof backends[0]["steps"][0]["qs"] }[]> =
+  Object.fromEntries(
+    backends.map(b => [b.id, b.steps.map(s => ({ backendId: b.id, stepTitle: s.title, qs: s.qs }))])
+  );
+
+function HistoryTab() {
+  const [records, setRecords]   = useState<VerifRecord[]>([]);
+  const [loading, setLoading]   = useState(true);
+  const [error, setError]       = useState<string | null>(null);
+  const [scope, setScope]       = useState<"mine" | "all">("mine");
+  const [filterResult, setFilterResult] = useState<string>("all");
+  const [search, setSearch]     = useState("");
+  const [expanded, setExpanded] = useState<string | null>(null);
+
+  const session = useMemo(() => {
+    try { return JSON.parse(localStorage.getItem("counter-session-v1") ?? "{}"); }
+    catch { return {}; }
+  }, []);
+  const username: string | null = session?.username ?? null;
+
+  const fetchRecords = useCallback(async () => {
+    setLoading(true); setError(null);
+    try {
+      const params = new URLSearchParams();
+      if (scope === "mine" && username) params.set("agentUsername", username);
+      const resp = await fetch(`/api/verifications?${params}`);
+      if (!resp.ok) throw new Error("Failed to load");
+      setRecords(await resp.json() as VerifRecord[]);
+    } catch {
+      setError("Could not load verifications. Please try again.");
+    } finally {
+      setLoading(false);
+    }
+  }, [scope, username]);
+
+  useEffect(() => { fetchRecords(); }, [fetchRecords]);
+
+  const filtered = useMemo(() => {
+    let list = records;
+    if (filterResult !== "all") list = list.filter(r => r.overallResult === filterResult);
+    if (search.trim()) {
+      const q = search.toLowerCase();
+      list = list.filter(r =>
+        r.enrollmentId.toLowerCase().includes(q) ||
+        r.backendName.toLowerCase().includes(q) ||
+        (r.agentUsername ?? "").toLowerCase().includes(q)
+      );
+    }
+    return list;
+  }, [records, filterResult, search]);
+
+  function formatDate(iso: string) {
+    const d = new Date(iso);
+    return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) +
+      " · " + d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  }
+
+  function getBackendBadge(id: string) {
+    return backends.find(b => b.id === id)?.badge ?? "bg-white/10 border-white/20 text-white/50";
+  }
+
+  function renderAnswers(record: VerifRecord) {
+    const backendSteps = allStepsMap[record.backendId] ?? [];
+    return (
+      <div className="flex flex-col gap-3 px-4 pb-4 pt-1">
+        {backendSteps.map(({ stepTitle, qs }) => {
+          const visibleQs = qs.filter(q => {
+            if (!q.showIf) return true;
+            return record.answers[q.showIf.qid] === q.showIf.answer;
+          });
+          if (visibleQs.length === 0) return null;
+          return (
+            <div key={stepTitle} className="flex flex-col gap-1">
+              <p className="text-[10px] font-bold text-white/30 uppercase tracking-widest pb-0.5">{stepTitle}</p>
+              {visibleQs.map(q => {
+                const val = record.answers[q.id] as string | undefined;
+                let result: string = q.naResult ?? "pass";
+                if (val === "yes") result = q.yesResult;
+                else if (val === "no") result = q.noResult;
+                else if (val === "na" && q.naResult) result = q.naResult;
+                const answerLabel = val === "yes" ? "Yes" : val === "no" ? "No" : val === "na" ? (q.naLabel ?? "N/A") : "—";
+                return (
+                  <div key={q.id} className={`flex items-start gap-2.5 px-3 py-2 rounded-xl border text-xs ${RESULT_COLOR[result] ?? "bg-white/5 border-white/8 text-white/50"}`}>
+                    <div className={`w-1.5 h-1.5 rounded-full mt-1 shrink-0 ${RESULT_DOT[result] ?? "bg-white/20"}`} />
+                    <span className="flex-1 text-white/60 leading-relaxed">{q.q}</span>
+                    <span className="font-bold shrink-0">{answerLabel}</span>
+                  </div>
+                );
+              })}
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
+
+  const counts = useMemo(() => ({
+    pass: records.filter(r => r.overallResult === "pass").length,
+    warn: records.filter(r => r.overallResult === "warn").length,
+    fail: records.filter(r => r.overallResult === "fail").length,
+  }), [records]);
+
+  return (
+    <div className="flex flex-col gap-5">
+      {/* Scope + refresh */}
+      <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex items-center bg-white/5 rounded-xl p-1 gap-1">
+          <button onClick={() => setScope("mine")}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition ${scope === "mine" ? "bg-[#0d1b30] text-white border border-white/10" : "text-white/30 hover:text-white/60"}`}>
+            <User className="w-3 h-3" /> My Records
+          </button>
+          <button onClick={() => setScope("all")}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition ${scope === "all" ? "bg-[#0d1b30] text-white border border-white/10" : "text-white/30 hover:text-white/60"}`}>
+            <Users className="w-3 h-3" /> All Records
+          </button>
+        </div>
+        <button onClick={fetchRecords} disabled={loading}
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-white/30 hover:text-white/60 border border-white/8 hover:bg-white/5 transition disabled:opacity-40">
+          <RefreshCw className={`w-3 h-3 ${loading ? "animate-spin" : ""}`} /> Refresh
+        </button>
+        {!username && scope === "mine" && (
+          <p className="text-xs text-amber-400/70 ml-1">Log in to see your records</p>
+        )}
+      </div>
+
+      {/* Stats strip */}
+      {!loading && records.length > 0 && (
+        <div className="grid grid-cols-3 gap-2">
+          {(["pass", "warn", "fail"] as const).map(r => (
+            <button key={r} onClick={() => setFilterResult(filterResult === r ? "all" : r)}
+              className={`flex items-center gap-2.5 p-3 rounded-xl border transition ${filterResult === r ? RESULT_COLOR[r] : "bg-white/3 border-white/8 hover:bg-white/6"}`}>
+              <div className={`w-2 h-2 rounded-full shrink-0 ${RESULT_DOT[r]}`} />
+              <div className="flex flex-col items-start min-w-0">
+                <span className="text-lg font-bold text-white leading-none">{counts[r]}</span>
+                <span className="text-[10px] text-white/30 capitalize">{r === "pass" ? "Passed" : r === "warn" ? "Review" : "Failed"}</span>
+              </div>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Search */}
+      <div className="relative">
+        <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-white/25" />
+        <input
+          value={search} onChange={e => setSearch(e.target.value)}
+          placeholder="Search by enrollment ID, backend, or agent…"
+          className="w-full bg-[#0d1b30] border border-white/8 rounded-xl pl-9 pr-9 py-2.5 text-sm text-white placeholder-white/20 focus:outline-none focus:border-sky-500/30 transition"
+        />
+        {search && (
+          <button onClick={() => setSearch("")} className="absolute right-3.5 top-1/2 -translate-y-1/2 text-white/20 hover:text-white/50">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        )}
+      </div>
+
+      {/* States */}
+      {loading && (
+        <div className="flex items-center justify-center py-16 gap-2 text-white/25">
+          <Loader2 className="w-4 h-4 animate-spin" />
+          <span className="text-sm">Loading verifications…</span>
+        </div>
+      )}
+      {error && <p className="text-sm text-red-400 text-center py-8">{error}</p>}
+      {!loading && !error && filtered.length === 0 && (
+        <div className="flex flex-col items-center gap-3 py-16 text-center">
+          <History className="w-8 h-8 text-white/10" />
+          <p className="text-sm text-white/25">
+            {records.length === 0 ? "No verifications saved yet." : "No results match your filters."}
+          </p>
+        </div>
+      )}
+
+      {/* Records list */}
+      {!loading && filtered.length > 0 && (
+        <div className="flex flex-col gap-2">
+          {filtered.map(rec => (
+            <div key={rec.id} className="bg-[#0d1b30] border border-white/8 rounded-2xl overflow-hidden">
+              {/* Row header */}
+              <button
+                onClick={() => setExpanded(expanded === rec.id ? null : rec.id)}
+                className="w-full flex items-center gap-3 px-4 py-3.5 text-left hover:bg-white/3 transition"
+              >
+                {/* Result dot */}
+                <div className={`w-2 h-2 rounded-full shrink-0 ${RESULT_DOT[rec.overallResult] ?? "bg-white/20"}`} />
+
+                {/* Enrollment ID */}
+                <span className="font-bold text-sm text-white/80 font-mono min-w-0 truncate flex-1">
+                  {rec.enrollmentId}
+                </span>
+
+                {/* Backend badge */}
+                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border shrink-0 ${getBackendBadge(rec.backendId)}`}>
+                  {backends.find(b => b.id === rec.backendId)?.shortName ?? rec.backendName}
+                </span>
+
+                {/* Result badge */}
+                <span className={`text-[10px] font-bold px-2.5 py-1 rounded-full border capitalize shrink-0 ${RESULT_COLOR[rec.overallResult] ?? ""}`}>
+                  {rec.overallResult}
+                </span>
+
+                {/* Date */}
+                <span className="text-[11px] text-white/25 shrink-0 hidden sm:block">{formatDate(rec.createdAt)}</span>
+
+                {/* Agent */}
+                {rec.agentUsername && scope === "all" && (
+                  <span className="text-[11px] text-white/30 shrink-0 hidden md:block">{rec.agentUsername}</span>
+                )}
+
+                <ChevronRight className={`w-4 h-4 text-white/20 shrink-0 transition-transform ${expanded === rec.id ? "rotate-90" : ""}`} />
+              </button>
+
+              {/* Date on mobile */}
+              <div className="sm:hidden px-4 pb-2 -mt-1">
+                <span className="text-[10px] text-white/20">{formatDate(rec.createdAt)}</span>
+              </div>
+
+              {/* Expanded Q&A */}
+              {expanded === rec.id && (
+                <div className="border-t border-white/5">
+                  {renderAnswers(rec)}
+                </div>
+              )}
+            </div>
+          ))}
+          <p className="text-xs text-white/20 text-center pt-1">{filtered.length} record{filtered.length !== 1 ? "s" : ""}</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ══════════════════════════════════════════════════════════════════
    MAIN PAGE
 ══════════════════════════════════════════════════════════════════ */
-type Tab = "knowledge" | "search" | "verify" | "ai";
+type Tab = "knowledge" | "search" | "verify" | "ai" | "history";
 
 export default function Knowledge() {
   const [tab, setTab] = useState<Tab>("knowledge");
 
   const tabs: { id: Tab; label: string; icon: typeof BookOpen; shortLabel: string }[] = [
-    { id: "knowledge", label: "Book of Knowledge", icon: BookOpen,       shortLabel: "Knowledge" },
-    { id: "search",    label: "Search",             icon: Search,         shortLabel: "Search"    },
-    { id: "verify",    label: "Verify Enrollment",  icon: ClipboardCheck, shortLabel: "Verify"    },
-    { id: "ai",        label: "AI Assistant",        icon: MessageCircle,  shortLabel: "AI"        },
+    { id: "knowledge", label: "Book of Knowledge", icon: BookOpen,       shortLabel: "Docs"     },
+    { id: "search",    label: "Search",             icon: Search,         shortLabel: "Search"   },
+    { id: "verify",    label: "Verify Enrollment",  icon: ClipboardCheck, shortLabel: "Verify"   },
+    { id: "ai",        label: "AI Assistant",        icon: MessageCircle,  shortLabel: "AI"       },
+    { id: "history",   label: "History",             icon: History,        shortLabel: "History"  },
   ];
 
   return (
@@ -992,6 +1251,7 @@ export default function Knowledge() {
         {tab === "search"    && <SearchTab />}
         {tab === "verify"    && <VerifyTab />}
         {tab === "ai"        && <AIAssistantTab />}
+        {tab === "history"   && <HistoryTab />}
 
       </div>
     </div>

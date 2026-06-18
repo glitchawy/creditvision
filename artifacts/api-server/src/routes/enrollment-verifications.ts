@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
 import { enrollmentVerificationsTable, insertEnrollmentVerificationSchema } from "@workspace/db/schema";
-import { eq, desc } from "drizzle-orm";
+import { eq, desc, and } from "drizzle-orm";
 import { logger } from "../lib/logger.js";
 
 const router = Router();
@@ -23,21 +23,24 @@ router.post("/verifications", async (req, res) => {
   res.status(201).json(row);
 });
 
-/* GET /api/verifications — list verifications, optional ?enrollmentId= filter */
+/* GET /api/verifications — list verifications, optional ?enrollmentId= and ?agentUsername= filters */
 router.get("/verifications", async (req, res) => {
-  const { enrollmentId } = req.query as { enrollmentId?: string };
+  const { enrollmentId, agentUsername } = req.query as {
+    enrollmentId?: string;
+    agentUsername?: string;
+  };
 
-  const rows = enrollmentId
-    ? await db
-        .select()
-        .from(enrollmentVerificationsTable)
-        .where(eq(enrollmentVerificationsTable.enrollmentId, enrollmentId))
-        .orderBy(desc(enrollmentVerificationsTable.createdAt))
-    : await db
-        .select()
-        .from(enrollmentVerificationsTable)
-        .orderBy(desc(enrollmentVerificationsTable.createdAt))
-        .limit(100);
+  const conditions = [
+    enrollmentId ? eq(enrollmentVerificationsTable.enrollmentId, enrollmentId) : undefined,
+    agentUsername ? eq(enrollmentVerificationsTable.agentUsername, agentUsername) : undefined,
+  ].filter(Boolean) as Parameters<typeof and>;
+
+  const rows = await db
+    .select()
+    .from(enrollmentVerificationsTable)
+    .where(conditions.length ? and(...conditions) : undefined)
+    .orderBy(desc(enrollmentVerificationsTable.createdAt))
+    .limit(200);
 
   res.json(rows);
 });
