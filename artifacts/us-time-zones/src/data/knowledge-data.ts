@@ -130,7 +130,7 @@ export const backends: BackendKnowledge[] = [
         ],
       },
       {
-        title: "📚 Financial Education Benefit",
+        title: "⚖️ Legal Protection",
         color: "border-teal-500/30 bg-teal-500/5",
         items: [
           "Initial investment: $299 (checking, savings, or credit card — NOT for CA clients)",
@@ -182,7 +182,7 @@ export const backends: BackendKnowledge[] = [
         qs: [
           { id: "l17", q: "Is the program length within the correct range for the total debt amount?", guide: "Check the program term chart. E.g., $15k–$25k → max 42 months. $120k+ are rev shared.", yesResult: "pass", noResult: "fail" },
           { id: "l18", q: "Are split payments (bi-monthly or semi-monthly) set up in Forth CRM?", guide: "Split payments are strongly recommended — goal is 80%+ of clients on split payments to improve retention.", yesResult: "pass", noResult: "warn" },
-          { id: "l19", q: "Is the Financial Education initial investment ($299) and correct monthly benefit set up?", guide: "$49/month if total debt under $20k, $59/month if over $20k. Not applicable for CA clients.", yesResult: "pass", noResult: "warn" },
+          { id: "l19", q: "Is the Legal Protection initial investment ($299) and correct monthly benefit set up?", guide: "$49/month if total debt under $20k, $59/month if over $20k. Not applicable for CA clients.", yesResult: "pass", noResult: "warn" },
         ],
       },
     ],
