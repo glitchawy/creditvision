@@ -1,0 +1,669 @@
+import { useState, useEffect, useMemo, useCallback } from "react";
+import {
+  BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Cell,
+} from "recharts";
+import {
+  Lock, RefreshCw, Download, Users, TrendingUp, DollarSign, Phone,
+  ClipboardCheck, Trophy, ChevronUp, ChevronDown, ChevronsUpDown,
+  CheckCircle2, AlertCircle, XCircle, Shield, Calendar, BarChart2,
+} from "lucide-react";
+
+/* ─── Types ──────────────────────────────────────────────────────── */
+interface AgentStat {
+  rank: number;
+  id: string;
+  username: string;
+  plan: string;
+  monthDealCount: number;
+  rmsDealCount: number;
+  kuberDealCount: number;
+  monthDebtCents: number;
+  todayCallCount: number;
+  todayTalkSeconds: number;
+  leadsAssigned: number;
+  estimatedBonus: number;
+  competitionBonusCents: number;
+  bonusEligible: boolean;
+  rmsBonus: Record<string, number | boolean> | null;
+  kuberBonus: Record<string, number | boolean> | null;
+}
+interface Enrollment {
+  id: string;
+  username: string;
+  enrolledAmountCents: number;
+  enrolledAt: string;
+  planAssigned: string;
+  month: string;
+}
+interface DailyAgg { date: string; totalCalls: number; totalTalkSeconds: number }
+interface EnrByDay { date: string; count: number }
+interface Competition {
+  id: string; name: string; description: string; prizeCents: number;
+  month: string | null; isActive: boolean; criteriaType: string; criteriaValue: number;
+  awards: { username: string; prizeCents: number; notes: string; awardedAt: string }[];
+}
+interface VerifAgent { username: string; total: number; pass: number; warn: number; fail: number }
+interface Analytics {
+  month: string;
+  overview: {
+    totalAgents: number; totalEnrollments: number; totalDebtCents: number;
+    totalEstimatedBonus: number; totalCallsToday: number; totalTalkSecondsToday: number;
+    totalVerifications: number; activeCompetitions: number;
+  };
+  agents: AgentStat[];
+  enrollments: Enrollment[];
+  enrollmentsByDay: EnrByDay[];
+  dailyAgg: DailyAgg[];
+  competitions: Competition[];
+  verifications: {
+    total: number;
+    byResult: { pass: number; warn: number; fail: number };
+    byBackend: { name: string; count: number }[];
+    byAgent: VerifAgent[];
+  };
+}
+
+/* ─── Helpers ────────────────────────────────────────────────────── */
+function fmt$(cents: number) {
+  return "$" + (cents / 100).toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 0 });
+}
+function fmtMin(seconds: number) {
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  return h > 0 ? `${h}h ${m}m` : `${m}m`;
+}
+function fmtDate(iso: string) {
+  return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+}
+function fmtShortDate(date: string) {
+  const d = new Date(date + "T12:00:00");
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+
+function downloadCSV(filename: string, headers: string[], rows: (string | number | boolean)[]) {
+  const escape = (v: string | number | boolean) => `"${String(v).replace(/"/g, '""')}"`;
+  const lines = [headers.map(escape).join(","), ...rows];
+  const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = filename; a.click();
+  URL.revokeObjectURL(url);
+}
+
+/* ─── Auth gate ──────────────────────────────────────────────────── */
+function AuthGate({ onAuth }: { onAuth: (pw: string) => void }) {
+  const [pw, setPw] = useState("");
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setLoading(true); setError("");
+    try {
+      const r = await fetch("/api/counter/admin/verify", { headers: { "x-admin-secret": pw } });
+      if (r.ok) { onAuth(pw); }
+      else { setError("Incorrect admin password"); }
+    } catch { setError("Could not connect to server"); }
+    finally { setLoading(false); }
+  }
+
+  return (
+    <div className="min-h-screen bg-[#070e1a] flex items-center justify-center">
+      <div className="bg-[#0d1b30] border border-white/8 rounded-2xl p-8 w-full max-w-sm flex flex-col gap-5">
+        <div className="flex items-center gap-2">
+          <Shield className="w-5 h-5 text-sky-400" />
+          <h1 className="text-lg font-bold text-white">Admin Access</h1>
+        </div>
+        <p className="text-sm text-white/40">Enter the admin password to view analytics.</p>
+        <form onSubmit={submit} className="flex flex-col gap-3">
+          <input
+            type="password" value={pw} onChange={e => setPw(e.target.value)}
+            placeholder="Admin password" autoFocus
+            className="w-full bg-[#070e1a] border border-white/10 rounded-xl px-4 py-3 text-sm text-white placeholder-white/20 focus:outline-none focus:border-sky-500/40"
+          />
+          {error && <p className="text-xs text-red-400">{error}</p>}
+          <button type="submit" disabled={loading || !pw}
+            className="flex items-center justify-center gap-2 bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white font-bold rounded-xl py-3 text-sm transition">
+            {loading ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Lock className="w-4 h-4" />}
+            {loading ? "Checking…" : "Enter"}
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+/* ─── KPI Card ───────────────────────────────────────────────────── */
+function KPI({ icon: Icon, label, value, sub, color = "sky" }: {
+  icon: typeof Users; label: string; value: string; sub?: string; color?: string;
+}) {
+  const colors: Record<string, string> = {
+    sky:     "text-sky-400    bg-sky-400/10",
+    emerald: "text-emerald-400 bg-emerald-400/10",
+    amber:   "text-amber-400  bg-amber-400/10",
+    violet:  "text-violet-400 bg-violet-400/10",
+    rose:    "text-rose-400   bg-rose-400/10",
+    teal:    "text-teal-400   bg-teal-400/10",
+  };
+  const cls = colors[color] ?? colors.sky;
+  return (
+    <div className="bg-[#0d1b30] border border-white/8 rounded-2xl p-5 flex items-start gap-4">
+      <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${cls}`}>
+        <Icon className="w-5 h-5" />
+      </div>
+      <div className="min-w-0">
+        <p className="text-xs text-white/30 font-medium mb-0.5">{label}</p>
+        <p className="text-2xl font-bold text-white leading-none">{value}</p>
+        {sub && <p className="text-xs text-white/25 mt-1">{sub}</p>}
+      </div>
+    </div>
+  );
+}
+
+/* ─── Sortable table header ──────────────────────────────────────── */
+type SortDir = "asc" | "desc";
+function SortTh({ label, col, sort, onSort }: {
+  label: string; col: string;
+  sort: { col: string; dir: SortDir };
+  onSort: (col: string) => void;
+}) {
+  const active = sort.col === col;
+  return (
+    <th className="px-3 py-2.5 text-left">
+      <button onClick={() => onSort(col)}
+        className="flex items-center gap-1 text-xs font-semibold text-white/40 hover:text-white/70 transition">
+        {label}
+        {active ? (sort.dir === "asc" ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />) : <ChevronsUpDown className="w-3 h-3 opacity-30" />}
+      </button>
+    </th>
+  );
+}
+
+/* ─── Section wrapper ────────────────────────────────────────────── */
+function Section({ title, icon: Icon, onDownload, children }: {
+  title: string; icon: typeof Users; onDownload?: () => void; children: React.ReactNode;
+}) {
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <Icon className="w-4 h-4 text-white/30" />
+          <h2 className="text-sm font-bold text-white/70 uppercase tracking-wider">{title}</h2>
+        </div>
+        {onDownload && (
+          <button onClick={onDownload}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-white/40 hover:text-white/70 border border-white/8 hover:bg-white/5 transition">
+            <Download className="w-3 h-3" /> Download CSV
+          </button>
+        )}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+/* ─── Custom Tooltip for charts ──────────────────────────────────── */
+function ChartTooltip({ active, payload, label }: Record<string, unknown>) {
+  if (!active || !Array.isArray(payload) || !payload.length) return null;
+  return (
+    <div className="bg-[#0d1b30] border border-white/10 rounded-xl px-3 py-2 text-xs">
+      <p className="text-white/40 mb-1">{String(label)}</p>
+      {(payload as { name: string; value: number; fill: string }[]).map((p) => (
+        <p key={p.name} style={{ color: p.fill }} className="font-bold">
+          {p.name}: {typeof p.value === "number" && p.name.toLowerCase().includes("talk")
+            ? fmtMin(p.value)
+            : p.value.toLocaleString()}
+        </p>
+      ))}
+    </div>
+  );
+}
+
+/* ─── Main Dashboard ─────────────────────────────────────────────── */
+function Dashboard({ adminPw }: { adminPw: string }) {
+  const [data, setData] = useState<Analytics | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const [agentSort, setAgentSort] = useState<{ col: string; dir: SortDir }>({ col: "rank", dir: "asc" });
+  const [enrSort, setEnrSort] = useState<{ col: string; dir: SortDir }>({ col: "enrolledAt", dir: "desc" });
+
+  const fetchData = useCallback(async () => {
+    setLoading(true); setError(null);
+    try {
+      const r = await fetch(`/api/admin/analytics?month=${month}`, {
+        headers: { "x-admin-secret": adminPw },
+      });
+      if (r.status === 403) { setError("Unauthorized"); return; }
+      if (!r.ok) throw new Error("Server error");
+      setData(await r.json() as Analytics);
+    } catch { setError("Failed to load analytics."); }
+    finally { setLoading(false); }
+  }, [month, adminPw]);
+
+  useEffect(() => { fetchData(); }, [fetchData]);
+
+  function toggleSort(current: { col: string; dir: SortDir }, col: string, set: (v: { col: string; dir: SortDir }) => void) {
+    if (current.col === col) set({ col, dir: current.dir === "asc" ? "desc" : "asc" });
+    else set({ col, dir: col === "rank" ? "asc" : "desc" });
+  }
+
+  const sortedAgents = useMemo(() => {
+    if (!data) return [];
+    const arr = [...data.agents];
+    arr.sort((a, b) => {
+      const va = (a as unknown as Record<string, number | string>)[agentSort.col] ?? 0;
+      const vb = (b as unknown as Record<string, number | string>)[agentSort.col] ?? 0;
+      const cmp = typeof va === "string" ? va.localeCompare(String(vb)) : (va as number) - (vb as number);
+      return agentSort.dir === "asc" ? cmp : -cmp;
+    });
+    return arr;
+  }, [data, agentSort]);
+
+  const sortedEnrollments = useMemo(() => {
+    if (!data) return [];
+    const arr = [...data.enrollments];
+    arr.sort((a, b) => {
+      if (enrSort.col === "enrolledAt") {
+        const cmp = new Date(a.enrolledAt).getTime() - new Date(b.enrolledAt).getTime();
+        return enrSort.dir === "asc" ? cmp : -cmp;
+      }
+      const va = (a as unknown as Record<string, number | string>)[enrSort.col] ?? 0;
+      const vb = (b as unknown as Record<string, number | string>)[enrSort.col] ?? 0;
+      const cmp = typeof va === "string" ? va.localeCompare(String(vb)) : (va as number) - (vb as number);
+      return enrSort.dir === "asc" ? cmp : -cmp;
+    });
+    return arr;
+  }, [data, enrSort]);
+
+  /* ── CSV downloads ── */
+  function downloadAgents() {
+    if (!data) return;
+    const headers = ["Rank","Username","Plan","Deals","RMS Deals","Kuber Deals","Debt Enrolled","Leads Assigned","Today Calls","Today Talk","Est. Bonus","Eligible"];
+    const rows = data.agents.map(a =>
+      [a.rank, a.username, a.plan, a.monthDealCount, a.rmsDealCount, a.kuberDealCount,
+       (a.monthDebtCents/100).toFixed(2), a.leadsAssigned, a.todayCallCount,
+       fmtMin(a.todayTalkSeconds), a.estimatedBonus.toFixed(2), a.bonusEligible ? "Yes" : "No"]
+        .map(v => `"${v}"`).join(",")
+    );
+    downloadCSV(`agents_${data.month}.csv`, headers, rows);
+  }
+
+  function downloadEnrollments() {
+    if (!data) return;
+    const headers = ["Agent","Amount","Plan","Date","Month"];
+    const rows = data.enrollments.map(e =>
+      [e.username, (e.enrolledAmountCents/100).toFixed(2), e.planAssigned,
+       new Date(e.enrolledAt).toISOString().slice(0,10), e.month]
+        .map(v => `"${v}"`).join(",")
+    );
+    downloadCSV(`enrollments_${data.month}.csv`, headers, rows);
+  }
+
+  function downloadDailyCalls() {
+    if (!data) return;
+    const headers = ["Date","Total Calls","Total Talk (min)"];
+    const rows = data.dailyAgg.map(d =>
+      [`"${d.date}"`, d.totalCalls, Math.round(d.totalTalkSeconds / 60)].join(",")
+    );
+    downloadCSV(`daily_calls_${data.month}.csv`, headers, rows);
+  }
+
+  function downloadVerifications() {
+    if (!data) return;
+    const headers = ["Agent","Total","Pass","Warn","Fail"];
+    const rows = data.verifications.byAgent.map(a =>
+      [a.username, a.total, a.pass, a.warn, a.fail].map(v => `"${v}"`).join(",")
+    );
+    downloadCSV(`verifications_${data.month}.csv`, headers, rows);
+  }
+
+  function downloadCompetitions() {
+    if (!data) return;
+    const headers = ["Competition","Active","Prize","Month","Awards Count","Total Awarded"];
+    const rows = data.competitions.map(c =>
+      [c.name, c.isActive ? "Yes" : "No", (c.prizeCents/100).toFixed(2),
+       c.month ?? "any", c.awards.length, (c.awards.reduce((s,a) => s+a.prizeCents,0)/100).toFixed(2)]
+        .map(v => `"${v}"`).join(",")
+    );
+    downloadCSV(`competitions_${data.month}.csv`, headers, rows);
+  }
+
+  if (loading) return (
+    <div className="flex items-center justify-center py-32 gap-2 text-white/25">
+      <RefreshCw className="w-5 h-5 animate-spin" />
+      <span>Loading analytics…</span>
+    </div>
+  );
+  if (error) return <p className="text-red-400 text-center py-20">{error}</p>;
+  if (!data) return null;
+
+  const ov = data.overview;
+
+  /* chart colors */
+  const BAR_CALLS = "#38bdf8";
+  const BAR_TALK  = "#818cf8";
+  const BAR_ENR   = "#34d399";
+
+  return (
+    <div className="flex flex-col gap-10">
+
+      {/* Month picker + refresh */}
+      <div className="flex items-center gap-3 flex-wrap">
+        <div className="flex items-center gap-2 bg-[#0d1b30] border border-white/8 rounded-xl px-3 py-2">
+          <Calendar className="w-4 h-4 text-white/30" />
+          <input
+            type="month" value={month} onChange={e => setMonth(e.target.value)}
+            className="bg-transparent text-sm text-white outline-none"
+          />
+        </div>
+        <button onClick={fetchData}
+          className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-bold text-white/50 hover:text-white border border-white/8 hover:bg-white/5 transition">
+          <RefreshCw className="w-3.5 h-3.5" /> Refresh
+        </button>
+        <p className="text-xs text-white/20 ml-auto">Showing data for {month}</p>
+      </div>
+
+      {/* ── Overview KPIs ── */}
+      <Section title="Overview" icon={BarChart2}>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <KPI icon={Users}         label="Total Agents"        value={String(ov.totalAgents)}                 color="sky" />
+          <KPI icon={TrendingUp}    label="Enrollments"         value={String(ov.totalEnrollments)}            color="emerald" sub={`This month (${month})`} />
+          <KPI icon={DollarSign}    label="Total Debt Enrolled" value={fmt$(ov.totalDebtCents)}                color="amber" />
+          <KPI icon={Trophy}        label="Est. Total Bonuses"  value={"$" + ov.totalEstimatedBonus.toLocaleString("en-US", {maximumFractionDigits:0})} color="violet" />
+          <KPI icon={Phone}         label="Calls Today"         value={ov.totalCallsToday.toLocaleString()}    color="sky" sub={fmtMin(ov.totalTalkSecondsToday) + " talk time"} />
+          <KPI icon={ClipboardCheck} label="Verifications"      value={String(ov.totalVerifications)}          color="teal" sub="All time" />
+          <KPI icon={Trophy}        label="Active Competitions"  value={String(ov.activeCompetitions)}         color="rose" />
+          <KPI icon={BarChart2}     label="Avg. Debt / Deal"
+            value={ov.totalEnrollments > 0 ? fmt$(Math.round(ov.totalDebtCents / ov.totalEnrollments)) : "$0"}
+            color="amber" />
+        </div>
+      </Section>
+
+      {/* ── Agent Performance Table ── */}
+      <Section title="Agent Performance" icon={Users} onDownload={downloadAgents}>
+        <div className="overflow-x-auto rounded-2xl border border-white/8">
+          <table className="w-full text-sm">
+            <thead className="bg-white/3 border-b border-white/8">
+              <tr>
+                <SortTh label="#"          col="rank"            sort={agentSort} onSort={c => toggleSort(agentSort, c, setAgentSort)} />
+                <SortTh label="Agent"      col="username"        sort={agentSort} onSort={c => toggleSort(agentSort, c, setAgentSort)} />
+                <SortTh label="Plan"       col="plan"            sort={agentSort} onSort={c => toggleSort(agentSort, c, setAgentSort)} />
+                <SortTh label="Deals"      col="monthDealCount"  sort={agentSort} onSort={c => toggleSort(agentSort, c, setAgentSort)} />
+                <SortTh label="Debt"       col="monthDebtCents"  sort={agentSort} onSort={c => toggleSort(agentSort, c, setAgentSort)} />
+                <SortTh label="Calls Today" col="todayCallCount" sort={agentSort} onSort={c => toggleSort(agentSort, c, setAgentSort)} />
+                <SortTh label="Talk Today" col="todayTalkSeconds" sort={agentSort} onSort={c => toggleSort(agentSort, c, setAgentSort)} />
+                <SortTh label="Est. Bonus" col="estimatedBonus"  sort={agentSort} onSort={c => toggleSort(agentSort, c, setAgentSort)} />
+                <th className="px-3 py-2.5 text-left text-xs font-semibold text-white/40">Eligible</th>
+              </tr>
+            </thead>
+            <tbody>
+              {sortedAgents.map((a, i) => (
+                <tr key={a.id} className={`border-b border-white/5 hover:bg-white/3 transition ${i % 2 === 0 ? "" : "bg-white/1"}`}>
+                  <td className="px-3 py-2.5 text-white/30 font-mono text-xs">{a.rank}</td>
+                  <td className="px-3 py-2.5 font-semibold text-white">{a.username}</td>
+                  <td className="px-3 py-2.5">
+                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                      a.plan === "RMS" ? "bg-sky-500/15 border-sky-500/30 text-sky-300" :
+                      a.plan === "Kuber" ? "bg-violet-500/15 border-violet-500/30 text-violet-300" :
+                      "bg-amber-500/15 border-amber-500/30 text-amber-300"
+                    }`}>{a.plan}</span>
+                  </td>
+                  <td className="px-3 py-2.5 text-white/80 font-bold">{a.monthDealCount}</td>
+                  <td className="px-3 py-2.5 text-emerald-300 font-semibold">{fmt$(a.monthDebtCents)}</td>
+                  <td className="px-3 py-2.5 text-white/60">{a.todayCallCount}</td>
+                  <td className="px-3 py-2.5 text-white/60">{fmtMin(a.todayTalkSeconds)}</td>
+                  <td className="px-3 py-2.5 text-amber-300 font-bold">${a.estimatedBonus.toLocaleString("en-US", {maximumFractionDigits:0})}</td>
+                  <td className="px-3 py-2.5">
+                    {a.bonusEligible
+                      ? <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                      : <XCircle className="w-4 h-4 text-white/15" />}
+                  </td>
+                </tr>
+              ))}
+              {sortedAgents.length === 0 && (
+                <tr><td colSpan={9} className="px-4 py-8 text-center text-white/20 text-sm">No agents found</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </Section>
+
+      {/* ── Enrollments Over Time ── */}
+      <Section title="Enrollments Per Day" icon={TrendingUp} onDownload={() => {
+        if (!data) return;
+        const headers = ["Date","Enrollments"];
+        const rows = data.enrollmentsByDay.map(d => `"${d.date}",${d.count}`);
+        downloadCSV(`enrollments_by_day_${data.month}.csv`, headers, rows);
+      }}>
+        {data.enrollmentsByDay.length === 0
+          ? <p className="text-white/20 text-sm text-center py-10">No enrollments this month</p>
+          : (
+            <div className="bg-[#0d1b30] border border-white/8 rounded-2xl p-4">
+              <ResponsiveContainer width="100%" height={220}>
+                <BarChart data={data.enrollmentsByDay.map(d => ({ ...d, label: fmtShortDate(d.date) }))}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.04)" />
+                  <XAxis dataKey="label" tick={{ fill: "rgba(255,255,255,0.3)", fontSize: 11 }} axisLine={false} tickLine={false} />
+                  <YAxis tick={{ fill: "rgba(255,255,255,0.3)", fontSize: 11 }} axisLine={false} tickLine={false} allowDecimals={false} />
+                  <Tooltip content={<ChartTooltip />} cursor={{ fill: "rgba(255,255,255,0.03)" }} />
+                  <Bar dataKey="count" name="Enrollments" fill={BAR_ENR} radius={[4,4,0,0]} maxBarSize={40} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )
+        }
+      </Section>
+
+      {/* ── Daily Call Activity (last 30 days) ── */}
+      <Section title="Daily Call Activity (Last 30 Days)" icon={Phone} onDownload={downloadDailyCalls}>
+        {data.dailyAgg.length === 0
+          ? <p className="text-white/20 text-sm text-center py-10">No call data</p>
+          : (
+            <div className="bg-[#0d1b30] border border-white/8 rounded-2xl p-4">
+              <ResponsiveContainer width="100%" height={220}>
+                <BarChart data={data.dailyAgg.map(d => ({ ...d, label: fmtShortDate(d.date), talkMin: Math.round(d.totalTalkSeconds / 60) }))}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.04)" />
+                  <XAxis dataKey="label" tick={{ fill: "rgba(255,255,255,0.3)", fontSize: 11 }} axisLine={false} tickLine={false} />
+                  <YAxis tick={{ fill: "rgba(255,255,255,0.3)", fontSize: 11 }} axisLine={false} tickLine={false} allowDecimals={false} />
+                  <Tooltip content={<ChartTooltip />} cursor={{ fill: "rgba(255,255,255,0.03)" }} />
+                  <Bar dataKey="totalCalls" name="Total Calls" fill={BAR_CALLS} radius={[4,4,0,0]} maxBarSize={30} />
+                </BarChart>
+              </ResponsiveContainer>
+              <ResponsiveContainer width="100%" height={140} className="mt-2">
+                <BarChart data={data.dailyAgg.map(d => ({ ...d, label: fmtShortDate(d.date) }))}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.04)" />
+                  <XAxis dataKey="label" tick={{ fill: "rgba(255,255,255,0.3)", fontSize: 11 }} axisLine={false} tickLine={false} />
+                  <YAxis tick={{ fill: "rgba(255,255,255,0.3)", fontSize: 11 }} axisLine={false} tickLine={false} tickFormatter={v => fmtMin(Number(v))} />
+                  <Tooltip content={<ChartTooltip />} cursor={{ fill: "rgba(255,255,255,0.03)" }} />
+                  <Bar dataKey="totalTalkSeconds" name="Talk Time" fill={BAR_TALK} radius={[4,4,0,0]} maxBarSize={30} />
+                </BarChart>
+              </ResponsiveContainer>
+              <div className="flex items-center gap-4 mt-3 px-1">
+                <div className="flex items-center gap-1.5"><div className="w-2.5 h-2.5 rounded-sm" style={{background:BAR_CALLS}}/><span className="text-xs text-white/30">Total Calls</span></div>
+                <div className="flex items-center gap-1.5"><div className="w-2.5 h-2.5 rounded-sm" style={{background:BAR_TALK}}/><span className="text-xs text-white/30">Talk Time</span></div>
+              </div>
+            </div>
+          )
+        }
+      </Section>
+
+      {/* ── All Enrollments Table ── */}
+      <Section title={`All Enrollments — ${month}`} icon={TrendingUp} onDownload={downloadEnrollments}>
+        <div className="overflow-x-auto rounded-2xl border border-white/8">
+          <table className="w-full text-sm">
+            <thead className="bg-white/3 border-b border-white/8">
+              <tr>
+                <SortTh label="Agent"    col="username"           sort={enrSort} onSort={c => toggleSort(enrSort, c, setEnrSort)} />
+                <SortTh label="Amount"   col="enrolledAmountCents" sort={enrSort} onSort={c => toggleSort(enrSort, c, setEnrSort)} />
+                <SortTh label="Plan"     col="planAssigned"       sort={enrSort} onSort={c => toggleSort(enrSort, c, setEnrSort)} />
+                <SortTh label="Date"     col="enrolledAt"         sort={enrSort} onSort={c => toggleSort(enrSort, c, setEnrSort)} />
+              </tr>
+            </thead>
+            <tbody>
+              {sortedEnrollments.map((e, i) => (
+                <tr key={e.id} className={`border-b border-white/5 hover:bg-white/3 transition ${i % 2 === 0 ? "" : "bg-white/1"}`}>
+                  <td className="px-3 py-2.5 font-semibold text-white/80">{e.username}</td>
+                  <td className="px-3 py-2.5 font-bold text-emerald-300">{fmt$(e.enrolledAmountCents)}</td>
+                  <td className="px-3 py-2.5">
+                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                      e.planAssigned === "RMS" ? "bg-sky-500/15 border-sky-500/30 text-sky-300" : "bg-violet-500/15 border-violet-500/30 text-violet-300"
+                    }`}>{e.planAssigned}</span>
+                  </td>
+                  <td className="px-3 py-2.5 text-white/40 text-xs">{fmtDate(e.enrolledAt)}</td>
+                </tr>
+              ))}
+              {sortedEnrollments.length === 0 && (
+                <tr><td colSpan={4} className="px-4 py-8 text-center text-white/20 text-sm">No enrollments this month</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </Section>
+
+      {/* ── Verification Analytics ── */}
+      <Section title="Enrollment Verifications" icon={ClipboardCheck} onDownload={downloadVerifications}>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {/* By result */}
+          <div className="bg-[#0d1b30] border border-white/8 rounded-2xl p-5 flex flex-col gap-3">
+            <p className="text-xs font-bold text-white/30 uppercase tracking-wider">By Result</p>
+            <div className="grid grid-cols-3 gap-2">
+              {(["pass","warn","fail"] as const).map(r => {
+                const colors = { pass: "text-emerald-300 bg-emerald-500/10 border-emerald-500/20", warn: "text-amber-300 bg-amber-500/10 border-amber-500/20", fail: "text-red-300 bg-red-500/10 border-red-500/20" };
+                const icons = { pass: CheckCircle2, warn: AlertCircle, fail: XCircle };
+                const Icon = icons[r];
+                const count = data.verifications.byResult[r];
+                const pct = data.verifications.total > 0 ? Math.round(count / data.verifications.total * 100) : 0;
+                return (
+                  <div key={r} className={`flex flex-col items-center gap-1 py-3 rounded-xl border ${colors[r]}`}>
+                    <Icon className="w-4 h-4" />
+                    <span className="text-xl font-bold">{count}</span>
+                    <span className="text-[10px] opacity-60 capitalize">{r} · {pct}%</span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* By backend */}
+          <div className="bg-[#0d1b30] border border-white/8 rounded-2xl p-5 flex flex-col gap-2">
+            <p className="text-xs font-bold text-white/30 uppercase tracking-wider">By Backend</p>
+            {data.verifications.byBackend.map(b => (
+              <div key={b.name} className="flex items-center gap-2">
+                <span className="text-xs text-white/60 w-24 truncate">{b.name}</span>
+                <div className="flex-1 bg-white/5 rounded-full h-2 overflow-hidden">
+                  <div className="h-full bg-sky-500 rounded-full" style={{ width: `${data.verifications.total > 0 ? (b.count/data.verifications.total*100) : 0}%` }} />
+                </div>
+                <span className="text-xs font-bold text-white/40 w-6 text-right">{b.count}</span>
+              </div>
+            ))}
+            {data.verifications.byBackend.length === 0 && <p className="text-xs text-white/20">No data</p>}
+          </div>
+        </div>
+
+        {/* By agent */}
+        <div className="overflow-x-auto rounded-2xl border border-white/8">
+          <table className="w-full text-sm">
+            <thead className="bg-white/3 border-b border-white/8">
+              <tr>
+                <th className="px-3 py-2.5 text-left text-xs font-semibold text-white/40">Agent</th>
+                <th className="px-3 py-2.5 text-left text-xs font-semibold text-white/40">Total</th>
+                <th className="px-3 py-2.5 text-left text-xs font-semibold text-emerald-400/60">Pass</th>
+                <th className="px-3 py-2.5 text-left text-xs font-semibold text-amber-400/60">Review</th>
+                <th className="px-3 py-2.5 text-left text-xs font-semibold text-red-400/60">Fail</th>
+                <th className="px-3 py-2.5 text-left text-xs font-semibold text-white/40">Pass Rate</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.verifications.byAgent.map((a, i) => (
+                <tr key={a.username} className={`border-b border-white/5 hover:bg-white/3 ${i % 2 === 0 ? "" : "bg-white/1"}`}>
+                  <td className="px-3 py-2.5 font-semibold text-white/80">{a.username}</td>
+                  <td className="px-3 py-2.5 text-white/60 font-bold">{a.total}</td>
+                  <td className="px-3 py-2.5 text-emerald-300 font-bold">{a.pass}</td>
+                  <td className="px-3 py-2.5 text-amber-300 font-bold">{a.warn}</td>
+                  <td className="px-3 py-2.5 text-red-300 font-bold">{a.fail}</td>
+                  <td className="px-3 py-2.5 text-white/40 text-xs">
+                    {a.total > 0 ? `${Math.round(a.pass / a.total * 100)}%` : "—"}
+                  </td>
+                </tr>
+              ))}
+              {data.verifications.byAgent.length === 0 && (
+                <tr><td colSpan={6} className="px-4 py-8 text-center text-white/20 text-sm">No verifications yet</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </Section>
+
+      {/* ── Competitions & Awards ── */}
+      <Section title="Competitions & Awards" icon={Trophy} onDownload={downloadCompetitions}>
+        {data.competitions.length === 0
+          ? <p className="text-white/20 text-sm text-center py-8">No competitions</p>
+          : (
+            <div className="flex flex-col gap-3">
+              {data.competitions.map(c => (
+                <div key={c.id} className="bg-[#0d1b30] border border-white/8 rounded-2xl overflow-hidden">
+                  <div className="flex items-center gap-3 px-5 py-4 border-b border-white/5">
+                    <Trophy className={`w-4 h-4 shrink-0 ${c.isActive ? "text-amber-400" : "text-white/15"}`} />
+                    <div className="flex-1 min-w-0">
+                      <p className="font-bold text-white/80">{c.name}</p>
+                      {c.description && <p className="text-xs text-white/30 truncate">{c.description}</p>}
+                    </div>
+                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${c.isActive ? "bg-emerald-500/15 border-emerald-500/30 text-emerald-300" : "bg-white/5 border-white/10 text-white/20"}`}>
+                      {c.isActive ? "Active" : "Inactive"}
+                    </span>
+                    <span className="text-sm font-bold text-amber-300">{fmt$(c.prizeCents)}</span>
+                  </div>
+                  {c.awards.length > 0 && (
+                    <div className="px-5 py-3 flex flex-col gap-1.5">
+                      <p className="text-[10px] font-bold text-white/20 uppercase tracking-wider mb-1">Awards ({month})</p>
+                      {c.awards.map((a, i) => (
+                        <div key={i} className="flex items-center gap-2 text-sm">
+                          <span className="text-white/60 font-semibold">{a.username}</span>
+                          <span className="text-amber-300 font-bold">{fmt$(a.prizeCents)}</span>
+                          {a.notes && <span className="text-white/20 text-xs truncate">{a.notes}</span>}
+                          <span className="text-white/20 text-xs ml-auto">{fmtDate(a.awardedAt)}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )
+        }
+      </Section>
+
+    </div>
+  );
+}
+
+/* ─── Page root ──────────────────────────────────────────────────── */
+export default function Admin() {
+  const [adminPw, setAdminPw] = useState<string | null>(() => sessionStorage.getItem("admin-pw"));
+
+  function handleAuth(pw: string) {
+    sessionStorage.setItem("admin-pw", pw);
+    setAdminPw(pw);
+  }
+
+  if (!adminPw) return <AuthGate onAuth={handleAuth} />;
+
+  return (
+    <div className="min-h-screen bg-[#070e1a] text-white">
+      <div className="max-w-6xl mx-auto px-4 py-10 flex flex-col gap-8">
+        <div className="flex items-center gap-3">
+          <Shield className="w-6 h-6 text-sky-400" />
+          <div>
+            <h1 className="text-2xl font-bold text-white">Admin Analytics</h1>
+            <p className="text-sm text-white/30">System-wide reports and metrics</p>
+          </div>
+          <button onClick={() => { sessionStorage.removeItem("admin-pw"); setAdminPw(null); }}
+            className="ml-auto flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-white/30 hover:text-red-400 border border-white/8 hover:border-red-500/20 transition">
+            <Lock className="w-3 h-3" /> Lock
+          </button>
+        </div>
+        <Dashboard adminPw={adminPw} />
+      </div>
+    </div>
+  );
+}
