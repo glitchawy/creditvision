@@ -66,22 +66,42 @@ INSTRUCTIONS:
 - If context snippets are provided, prioritize them in your answer`;
 
 router.post("/knowledge/ask", async (req, res) => {
-  const { question, context, backend } = req.body as {
+  const { question, context, backend, imageBase64, imageMimeType } = req.body as {
     question?: string;
     context?: string[];
     backend?: string;
+    imageBase64?: string;
+    imageMimeType?: string;
   };
 
-  if (!question?.trim()) {
-    res.status(400).json({ error: "question is required" });
+  if (!question?.trim() && !imageBase64) {
+    res.status(400).json({ error: "question or image is required" });
     return;
   }
 
-  // Build user message with context snippets if provided
-  let userMessage = `Question: ${question.trim()}`;
-  if (backend) userMessage += `\nBackend focus: ${backend}`;
+  // Build text portion
+  let textContent = question?.trim() ? `Question: ${question.trim()}` : "Please analyze this screenshot and describe what you see. Identify any compliance issues or relevant information based on the enrollment guidelines.";
+  if (backend) textContent += `\nBackend focus: ${backend}`;
   if (context?.length) {
-    userMessage += `\n\nRelevant guideline sections found:\n${context.map((c, i) => `${i + 1}. ${c}`).join("\n")}`;
+    textContent += `\n\nRelevant guideline sections found:\n${context.map((c, i) => `${i + 1}. ${c}`).join("\n")}`;
+  }
+
+  // Build user message content — vision if image provided, plain text otherwise
+  type UserContent =
+    | string
+    | { type: "text"; text: string }[]
+    | ({ type: "text"; text: string } | { type: "image_url"; image_url: { url: string; detail: "high" } })[];
+
+  let userContent: UserContent;
+  if (imageBase64) {
+    const mimeType = imageMimeType ?? "image/png";
+    const dataUrl = imageBase64.startsWith("data:") ? imageBase64 : `data:${mimeType};base64,${imageBase64}`;
+    userContent = [
+      { type: "text" as const, text: textContent },
+      { type: "image_url" as const, image_url: { url: dataUrl, detail: "high" as const } },
+    ];
+  } else {
+    userContent = textContent;
   }
 
   // Set up SSE streaming
@@ -95,9 +115,10 @@ router.post("/knowledge/ask", async (req, res) => {
     const stream = await openai.chat.completions.create({
       model: "gpt-5-mini",
       stream: true,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       messages: [
         { role: "system", content: SYSTEM_PROMPT },
-        { role: "user",   content: userMessage },
+        { role: "user",   content: userContent as any },
       ],
     });
 
@@ -110,7 +131,7 @@ router.post("/knowledge/ask", async (req, res) => {
       }
     }
 
-    logger.info({ question: question.trim(), backend, length: fullContent.length }, "knowledge-ask completion");
+    logger.info({ question: question?.trim() ?? "(image only)", backend, length: fullContent.length }, "knowledge-ask completion");
     res.write("data: [DONE]\n\n");
     res.end();
   } catch (err) {
