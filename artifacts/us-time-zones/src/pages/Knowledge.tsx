@@ -263,12 +263,19 @@ function SearchTab() {
 ══════════════════════════════════════════════════════════════════ */
 type Answers = Record<string, AnswerVal>;
 
+interface SavedRecord { id: string; createdAt: string }
+
 function VerifyTab() {
-  const [backendId, setBackendId] = useState<string | null>(null);
-  const [stepIdx, setStepIdx]     = useState(0);
-  const [answers, setAnswers]     = useState<Answers>({});
-  const [done, setDone]           = useState(false);
-  const [showGuide, setShowGuide] = useState<string | null>(null);
+  const [enrollmentId, setEnrollmentId] = useState("");
+  const [backendId, setBackendId]       = useState<string | null>(null);
+  const [stepIdx, setStepIdx]           = useState(0);
+  const [answers, setAnswers]           = useState<Answers>({});
+  const [done, setDone]                 = useState(false);
+  const [showGuide, setShowGuide]       = useState<string | null>(null);
+  const [saving, setSaving]             = useState(false);
+  const [saved, setSaved]               = useState<SavedRecord | null>(null);
+  const [saveError, setSaveError]       = useState<string | null>(null);
+  const enrollmentIdRef                 = useRef<HTMLInputElement>(null);
 
   const verifyBackends = backends.filter(b => b.steps.length > 0);
   const b = backendId ? backends.find(x => x.id === backendId) : null;
@@ -276,7 +283,9 @@ function VerifyTab() {
   const step  = steps[stepIdx];
 
   function reset() {
-    setBackendId(null); setStepIdx(0); setAnswers({}); setDone(false); setShowGuide(null);
+    setEnrollmentId(""); setBackendId(null); setStepIdx(0);
+    setAnswers({}); setDone(false); setShowGuide(null);
+    setSaving(false); setSaved(null); setSaveError(null);
   }
 
   function answer(qid: string, val: AnswerVal) {
@@ -292,10 +301,8 @@ function VerifyTab() {
     return null;
   }
 
-  // Check if all questions in current step are answered
   const stepComplete = step?.qs.every(q => answers[q.id] !== undefined) ?? false;
 
-  // Build summary
   const allQs = steps.flatMap(s => s.qs);
   const summaryItems = allQs.map(q => {
     const val = answers[q.id] ?? null;
@@ -306,34 +313,83 @@ function VerifyTab() {
   const hasWarn = summaryItems.some(x => x.result === "warn");
   const overallResult: ResultType = hasFail ? "fail" : hasWarn ? "warn" : "pass";
 
-  /* ── Backend picker ──────────────────────────────────────────── */
-  if (!backendId) {
+  async function saveVerification() {
+    if (saving || saved) return;
+    setSaving(true); setSaveError(null);
+    try {
+      const session = JSON.parse(localStorage.getItem("counter-session-v1") ?? "{}");
+      const resp = await fetch("/api/verifications", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          enrollmentId: enrollmentId.trim(),
+          backendId: backendId ?? "",
+          backendName: b?.name ?? "",
+          overallResult,
+          answers,
+          agentUsername: session?.username ?? null,
+        }),
+      });
+      if (!resp.ok) throw new Error("Save failed");
+      const row = await resp.json() as SavedRecord;
+      setSaved(row);
+    } catch {
+      setSaveError("Could not save — please try again.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  /* ── Step 0: Enrollment ID entry ─────────────────────────────── */
+  if (!enrollmentId.trim() || !backendId) {
     return (
       <div className="flex flex-col gap-6">
-        <div className="flex flex-col gap-2">
-          <h3 className="text-sm font-bold text-white/60 uppercase tracking-widest">Select backend to verify</h3>
-          <p className="text-xs text-white/30">The verification checklist will walk you through every requirement for the selected backend.</p>
+        {/* Enrollment ID */}
+        <div className="bg-[#0d1b30] border border-white/8 rounded-2xl p-5 flex flex-col gap-3">
+          <div className="flex flex-col gap-1">
+            <label className="text-xs font-bold text-white/50 uppercase tracking-widest">Enrollment ID / Client File #</label>
+            <p className="text-xs text-white/25">Enter the client's enrollment ID or file number before starting the verification checklist.</p>
+          </div>
+          <input
+            ref={enrollmentIdRef}
+            value={enrollmentId}
+            onChange={e => setEnrollmentId(e.target.value)}
+            onKeyDown={e => { if (e.key === "Enter" && enrollmentId.trim() && backendId) { /* proceed */ } }}
+            placeholder="e.g. ENR-2024-001 or client name"
+            className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white placeholder-white/20 focus:outline-none focus:border-sky-500/40 focus:ring-1 focus:ring-sky-500/15 transition"
+            autoFocus
+          />
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {verifyBackends.map(vb => (
-            <button key={vb.id} onClick={() => setBackendId(vb.id)}
-              className={`flex flex-col items-start gap-2 p-5 rounded-2xl border transition text-left group ${vb.badge} hover:scale-[1.01] active:scale-100`}>
-              <div className="flex items-center justify-between w-full">
-                <span className={`text-base font-bold ${vb.accent}`}>{vb.name}</span>
-                <ArrowRight className={`w-4 h-4 opacity-40 group-hover:opacity-80 transition ${vb.accent}`} />
-              </div>
-              <span className="text-[11px] text-white/40">Fee: {vb.fee} · {vb.steps.length} verification steps</span>
-            </button>
-          ))}
-          <button onClick={() => setBackendId("level")}
-            className="flex flex-col items-start gap-2 p-5 rounded-2xl border border-violet-500/30 bg-violet-500/5 hover:bg-violet-500/10 transition text-left group hover:scale-[1.01] active:scale-100">
-            <div className="flex items-center justify-between w-full">
-              <span className="text-base font-bold text-violet-300">Pinnacle Legal P.C.</span>
-              <ArrowRight className="w-4 h-4 text-violet-300 opacity-40 group-hover:opacity-80 transition" />
+
+        {/* Backend picker */}
+        {enrollmentId.trim() && (
+          <>
+            <div className="flex flex-col gap-2">
+              <h3 className="text-sm font-bold text-white/60 uppercase tracking-widest">Select backend</h3>
+              <p className="text-xs text-white/30">The checklist will walk you through every requirement for the selected backend.</p>
             </div>
-            <span className="text-[11px] text-white/40">Fee: 27% · Same regulations as Level Debt</span>
-          </button>
-        </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {verifyBackends.map(vb => (
+                <button key={vb.id} onClick={() => setBackendId(vb.id)}
+                  className={`flex flex-col items-start gap-2 p-5 rounded-2xl border transition text-left group ${vb.badge} hover:scale-[1.01] active:scale-100`}>
+                  <div className="flex items-center justify-between w-full">
+                    <span className={`text-base font-bold ${vb.accent}`}>{vb.name}</span>
+                    <ArrowRight className={`w-4 h-4 opacity-40 group-hover:opacity-80 transition ${vb.accent}`} />
+                  </div>
+                  <span className="text-[11px] text-white/40">Fee: {vb.fee} · {vb.steps.length} verification steps</span>
+                </button>
+              ))}
+              <button onClick={() => setBackendId("level")}
+                className="flex flex-col items-start gap-2 p-5 rounded-2xl border border-violet-500/30 bg-violet-500/5 hover:bg-violet-500/10 transition text-left group hover:scale-[1.01] active:scale-100">
+                <div className="flex items-center justify-between w-full">
+                  <span className="text-base font-bold text-violet-300">Pinnacle Legal P.C.</span>
+                  <ArrowRight className="w-4 h-4 text-violet-300 opacity-40 group-hover:opacity-80 transition" />
+                </div>
+                <span className="text-[11px] text-white/40">Fee: 27% · Same regulations as Level Debt</span>
+              </button>
+            </div>
+          </>
+        )}
       </div>
     );
   }
@@ -342,6 +398,13 @@ function VerifyTab() {
   if (done) {
     return (
       <div className="flex flex-col gap-5">
+        {/* Enrollment ID banner */}
+        <div className="flex items-center gap-3 px-4 py-3 bg-white/3 border border-white/8 rounded-xl">
+          <span className="text-xs text-white/30">Enrollment ID:</span>
+          <span className="text-sm font-bold text-white/70 font-mono">{enrollmentId}</span>
+          <span className={`ml-auto text-[10px] font-bold px-2.5 py-1 rounded-full border ${b?.badge ?? ""}`}>{b?.shortName}</span>
+        </div>
+
         {/* Overall result */}
         <div className={`flex items-center gap-3 p-5 rounded-2xl border ${RESULT_ROW_BG[overallResult]}`}>
           <div className="w-8 h-8 flex items-center justify-center">{RESULT_ICON[overallResult]}</div>
@@ -353,8 +416,32 @@ function VerifyTab() {
               {overallResult === "fail" && "One or more disqualifying issues found — do not send contract."}
             </p>
           </div>
-          <span className={`text-xs font-bold px-3 py-1 rounded-full border ${b?.badge ?? ""}`}>{b?.shortName}</span>
         </div>
+
+        {/* Save to DB */}
+        {!saved && (
+          <div className="flex items-center gap-3">
+            <button
+              onClick={saveVerification}
+              disabled={saving}
+              className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition disabled:opacity-50 shadow-lg shadow-emerald-900/30"
+            >
+              {saving
+                ? <><Loader2 className="w-4 h-4 animate-spin" /> Saving…</>
+                : <><CheckCircle2 className="w-4 h-4" /> Save to Database</>}
+            </button>
+            {saveError && <p className="text-xs text-red-400">{saveError}</p>}
+          </div>
+        )}
+        {saved && (
+          <div className="flex items-center gap-2.5 px-4 py-3 bg-emerald-500/8 border border-emerald-500/20 rounded-xl">
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+            <div className="flex flex-col gap-0.5">
+              <p className="text-xs font-bold text-emerald-300">Saved to database</p>
+              <p className="text-[10px] text-white/30 font-mono">Record ID: {saved.id}</p>
+            </div>
+          </div>
+        )}
 
         {/* Breakdown by step */}
         {steps.map((s) => (

@@ -5,6 +5,7 @@ import counterRouter from "./counter";
 import summarizeRouter from "./summarize";
 import callSignalRouter from "./call-signal";
 import knowledgeAskRouter from "./knowledge-ask";
+import enrollmentVerificationsRouter from "./enrollment-verifications";
 
 const router: IRouter = Router();
 
@@ -14,5 +15,6 @@ router.use(counterRouter);
 router.use(summarizeRouter);
 router.use(callSignalRouter);
 router.use(knowledgeAskRouter);
+router.use(enrollmentVerificationsRouter);
 
 export default router;
