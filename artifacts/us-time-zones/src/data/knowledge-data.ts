@@ -9,6 +9,8 @@ export interface VerifQ {
   noResult: ResultType;
   naLabel?: string;
   naResult?: ResultType;
+  /** Only show this question when the referenced question has the given answer */
+  showIf?: { qid: string; answer: "yes" | "no" | "na" };
 }
 
 export interface VerifStep {
@@ -164,17 +166,17 @@ export const backends: BackendKnowledge[] = [
         title: "Discover Check",
         qs: [
           { id: "l10", q: "Is there Discover debt enrolled?", naLabel: "No Discover debt", guide: "Discover is the most litigious creditor and has specific requirements.", yesResult: "warn", noResult: "pass", naResult: "pass" },
-          { id: "l11", q: "Is Discover debt less than 60% of total enrolled debt?", naLabel: "No Discover debt", guide: "Discover CANNOT exceed 60% of total enrolled debt. Contact Nichole Miller or Christine Davis for exceptions.", yesResult: "pass", noResult: "fail", naResult: "pass" },
-          { id: "l12", q: "Is the draft amount at or above (Discover balance × 70%) ÷ 24?", naLabel: "No Discover debt", guide: "Formula: Discover balance × 0.70 ÷ 24 = minimum draft. Example: $15,600 → $455/month minimum.", yesResult: "pass", noResult: "warn", naResult: "pass" },
+          { id: "l11", q: "Is Discover debt less than 60% of total enrolled debt?", guide: "Discover CANNOT exceed 60% of total enrolled debt. Contact Nichole Miller or Christine Davis for exceptions.", yesResult: "pass", noResult: "fail", showIf: { qid: "l10", answer: "yes" } },
+          { id: "l12", q: "Is the draft amount at or above (Discover balance × 70%) ÷ 24?", guide: "Formula: Discover balance × 0.70 ÷ 24 = minimum draft. Example: $15,600 → $455/month minimum.", yesResult: "pass", noResult: "warn", showIf: { qid: "l10", answer: "yes" } },
         ],
       },
       {
         title: "California Rules",
         qs: [
           { id: "l13", q: "Is the client a California resident?", naLabel: "Not CA resident", guide: "CA has specific additional requirements including credit report age, 3-day rule, joint debts for co-applicants, no initial investment.", yesResult: "warn", noResult: "pass", naResult: "pass" },
-          { id: "l14", q: "Is the credit report or billing statement dated within the last 30 days?", naLabel: "Not CA resident", guide: "CA requires the billing statement or credit report used for enrollment to be within 30 calendar days of the contract date.", yesResult: "pass", noResult: "fail", naResult: "pass" },
-          { id: "l15", q: "If CA + co-applicant: Are ALL enrolled debts joint debts?", naLabel: "N/A (no co-applicant or not CA)", guide: "In CA, all debts enrolled under a co-applicant must be joint. Non-joint debts need a separate agreement (does not count as two separate units for payout).", yesResult: "pass", noResult: "warn", naResult: "pass" },
-          { id: "l16", q: "Is the initial $299 investment NOT being charged to a CA client?", naLabel: "Not CA resident", guide: "CA clients cannot be charged the initial investment.", yesResult: "pass", noResult: "fail", naResult: "pass" },
+          { id: "l14", q: "Is the credit report or billing statement dated within the last 30 days?", guide: "CA requires the billing statement or credit report used for enrollment to be within 30 calendar days of the contract date.", yesResult: "pass", noResult: "fail", showIf: { qid: "l13", answer: "yes" } },
+          { id: "l15", q: "If CA + co-applicant: Are ALL enrolled debts joint debts?", naLabel: "No co-applicant", guide: "In CA, all debts enrolled under a co-applicant must be joint. Non-joint debts need a separate agreement (does not count as two separate units for payout).", yesResult: "pass", noResult: "warn", naResult: "pass", showIf: { qid: "l13", answer: "yes" } },
+          { id: "l16", q: "Is the initial $299 Legal Protection investment NOT being charged to this CA client?", guide: "CA clients cannot be charged the initial investment.", yesResult: "pass", noResult: "fail", showIf: { qid: "l13", answer: "yes" } },
         ],
       },
       {

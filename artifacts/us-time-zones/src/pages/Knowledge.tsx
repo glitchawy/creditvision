@@ -292,22 +292,33 @@ function VerifyTab() {
     setAnswers(prev => ({ ...prev, [qid]: val }));
   }
 
+  /** Returns true if q should be shown based on current answers */
+  function isVisible(q: import("@/data/knowledge-data").VerifQ): boolean {
+    if (!q.showIf) return true;
+    return answers[q.showIf.qid] === q.showIf.answer;
+  }
+
   function getResult(qid: string, val: AnswerVal): ResultType | null {
     const q = steps.flatMap(s => s.qs).find(x => x.id === qid);
-    if (!q || !val) return null;
+    if (!q) return null;
+    // Hidden questions auto-resolve to naResult or pass
+    if (!isVisible(q)) return q.naResult ?? "pass";
+    if (!val) return null;
     if (val === "yes") return q.yesResult;
     if (val === "no")  return q.noResult;
     if (val === "na" && q.naResult) return q.naResult;
     return null;
   }
 
-  const stepComplete = step?.qs.every(q => answers[q.id] !== undefined) ?? false;
+  // Only visible questions must be answered to complete a step
+  const stepComplete = step?.qs.filter(q => isVisible(q)).every(q => answers[q.id] !== undefined) ?? false;
 
   const allQs = steps.flatMap(s => s.qs);
   const summaryItems = allQs.map(q => {
-    const val = answers[q.id] ?? null;
+    const visible = isVisible(q);
+    const val = visible ? (answers[q.id] ?? null) : null;
     const result = getResult(q.id, val);
-    return { q, val, result };
+    return { q, val, result, skipped: !visible };
   });
   const hasFail = summaryItems.some(x => x.result === "fail");
   const hasWarn = summaryItems.some(x => x.result === "warn");
@@ -444,35 +455,39 @@ function VerifyTab() {
         )}
 
         {/* Breakdown by step */}
-        {steps.map((s) => (
-          <div key={s.title} className="bg-[#0d1b30] border border-white/8 rounded-2xl overflow-hidden">
-            <div className="px-4 py-3 border-b border-white/5">
-              <span className="text-xs font-bold text-white/40 uppercase tracking-widest">{s.title}</span>
-            </div>
-            <div className="flex flex-col divide-y divide-white/5">
-              {s.qs.map(q => {
-                const val    = answers[q.id] ?? null;
-                const result = getResult(q.id, val);
-                return (
-                  <div key={q.id} className={`flex items-start gap-3 px-4 py-3 ${result ? RESULT_ROW_BG[result] : ""}`}>
-                    <div className="mt-0.5 shrink-0">
-                      {result ? RESULT_ICON[result] : <div className="w-4 h-4 rounded-full border border-white/15" />}
+        {steps.map((s) => {
+          const visibleQs = s.qs.filter(q => isVisible(q));
+          if (visibleQs.length === 0) return null;
+          return (
+            <div key={s.title} className="bg-[#0d1b30] border border-white/8 rounded-2xl overflow-hidden">
+              <div className="px-4 py-3 border-b border-white/5">
+                <span className="text-xs font-bold text-white/40 uppercase tracking-widest">{s.title}</span>
+              </div>
+              <div className="flex flex-col divide-y divide-white/5">
+                {visibleQs.map(q => {
+                  const val    = answers[q.id] ?? null;
+                  const result = getResult(q.id, val);
+                  return (
+                    <div key={q.id} className={`flex items-start gap-3 px-4 py-3 ${result ? RESULT_ROW_BG[result] : ""}`}>
+                      <div className="mt-0.5 shrink-0">
+                        {result ? RESULT_ICON[result] : <div className="w-4 h-4 rounded-full border border-white/15" />}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-xs text-white/70 leading-relaxed">{q.q}</p>
+                        {val && (
+                          <p className="text-[10px] text-white/30 mt-0.5">
+                            Answer: <span className="font-bold text-white/50">{val === "yes" ? "Yes" : val === "no" ? "No" : q.naLabel ?? "N/A"}</span>
+                            {result && <span className="ml-2">→ {RESULT_LABEL[result]}</span>}
+                          </p>
+                        )}
+                      </div>
                     </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-xs text-white/70 leading-relaxed">{q.q}</p>
-                      {val && (
-                        <p className="text-[10px] text-white/30 mt-0.5">
-                          Answer: <span className="font-bold text-white/50">{val === "yes" ? "Yes" : val === "no" ? "No" : q.naLabel ?? "N/A"}</span>
-                          {result && <span className="ml-2">→ {RESULT_LABEL[result]}</span>}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
 
         {/* Fail items callout */}
         {hasFail && (
@@ -536,7 +551,7 @@ function VerifyTab() {
           const stepAnswers = s.qs.map(q => getResult(q.id, answers[q.id] ?? null)).filter(Boolean);
           const stepFail = stepAnswers.includes("fail");
           const stepWarn = !stepFail && stepAnswers.includes("warn");
-          const stepDone = s.qs.every(q => answers[q.id] !== undefined);
+          const stepDone = s.qs.filter(q => isVisible(q)).every(q => answers[q.id] !== undefined);
           return (
             <button key={s.title}
               onClick={() => { if (i <= stepIdx || stepComplete) setStepIdx(i); }}
@@ -565,7 +580,7 @@ function VerifyTab() {
         </div>
 
         <div className="flex flex-col divide-y divide-white/5">
-          {step.qs.map((q, qi) => {
+          {step.qs.filter(q => isVisible(q)).map((q, qi) => {
             const val    = answers[q.id] ?? null;
             const result = getResult(q.id, val);
             return (
