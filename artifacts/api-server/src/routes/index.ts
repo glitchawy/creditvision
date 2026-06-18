@@ -4,6 +4,7 @@ import queueRouter from "./queue";
 import counterRouter from "./counter";
 import summarizeRouter from "./summarize";
 import callSignalRouter from "./call-signal";
+import knowledgeAskRouter from "./knowledge-ask";
 
 const router: IRouter = Router();
 
@@ -12,5 +13,6 @@ router.use(queueRouter);
 router.use(counterRouter);
 router.use(summarizeRouter);
 router.use(callSignalRouter);
+router.use(knowledgeAskRouter);
 
 export default router;

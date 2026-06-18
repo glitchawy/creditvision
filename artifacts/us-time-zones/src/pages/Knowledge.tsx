@@ -2,7 +2,7 @@ import { useState, useMemo, useRef, useEffect, type ReactElement } from "react";
 import {
   BookOpen, Search, ClipboardCheck, ChevronDown, ChevronUp,
   CheckCircle2, XCircle, AlertCircle, RotateCcw, ArrowRight,
-  ArrowLeft, Info, X,
+  ArrowLeft, Info, X, MessageCircle, Send, Bot, Loader2, Sparkles,
 } from "lucide-react";
 import {
   backends, buildSearchIndex,
@@ -574,17 +574,281 @@ function VerifyTab() {
 }
 
 /* ══════════════════════════════════════════════════════════════════
+   TAB 4 — AI Assistant
+══════════════════════════════════════════════════════════════════ */
+const aiSearchIndex = buildSearchIndex();
+
+interface ChatMsg {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  sources?: { backend: string; section: string }[];
+  loading?: boolean;
+}
+
+const SUGGESTED_QUESTIONS = [
+  "Can I enroll a client with Discover as 55% of their total debt for Level Debt?",
+  "What is the minimum monthly payment for an A&S file with $12,000 debt?",
+  "My CA client has a co-applicant — what are the rules?",
+  "Client has a TD Avant account and only 5 GFPs. Can I enroll?",
+  "How do I calculate the minimum draft for a $20,000 Discover balance?",
+  "Can I enroll a private student loan for a client in California?",
+  "What's the max program length for $22k debt in Arnold & Smith?",
+  "Client is active duty military — what do I need to do?",
+];
+
+function AIAssistantTab() {
+  const [messages, setMessages]     = useState<ChatMsg[]>([]);
+  const [input, setInput]           = useState("");
+  const [backend, setBackend]       = useState<string>("all");
+  const [isStreaming, setIsStreaming] = useState(false);
+  const bottomRef                   = useRef<HTMLDivElement>(null);
+  const inputRef                    = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages]);
+
+  function findContext(question: string): { snippets: string[]; sources: { backend: string; section: string }[] } {
+    const q = question.toLowerCase();
+    const words = q.split(/\s+/).filter(w => w.length > 3);
+    const scored = aiSearchIndex
+      .filter(item => backend === "all" || item.backendId === backend)
+      .map(item => {
+        const text = (item.text + " " + item.section).toLowerCase();
+        const score = words.reduce((s, w) => s + (text.includes(w) ? 1 : 0), 0);
+        return { ...item, score };
+      })
+      .filter(x => x.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 8);
+
+    return {
+      snippets: scored.map(x => `[${x.backend} — ${x.section.replace(/^[^\s]+\s/, "")}] ${x.text}`),
+      sources: scored.map(x => ({ backend: x.backend, section: x.section.replace(/^[^\s]+\s/, "") })),
+    };
+  }
+
+  async function sendMessage(question: string) {
+    if (!question.trim() || isStreaming) return;
+    setInput("");
+    setIsStreaming(true);
+
+    const { snippets, sources } = findContext(question);
+
+    const userMsg: ChatMsg = { id: crypto.randomUUID(), role: "user", content: question };
+    const assistantId = crypto.randomUUID();
+    const assistantMsg: ChatMsg = { id: assistantId, role: "assistant", content: "", sources, loading: true };
+
+    setMessages(prev => [...prev, userMsg, assistantMsg]);
+
+    try {
+      const resp = await fetch("/api/knowledge/ask", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          question,
+          context: snippets,
+          backend: backend === "all" ? undefined : backend,
+        }),
+      });
+
+      if (!resp.ok || !resp.body) throw new Error("Request failed");
+
+      const reader = resp.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = "";
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        const lines = buf.split("\n");
+        buf = lines.pop() ?? "";
+
+        for (const line of lines) {
+          if (!line.startsWith("data: ")) continue;
+          const payload = line.slice(6).trim();
+          if (payload === "[DONE]") break;
+          try {
+            const { text, error } = JSON.parse(payload) as { text?: string; error?: string };
+            if (error) throw new Error(error);
+            if (text) {
+              setMessages(prev => prev.map(m =>
+                m.id === assistantId
+                  ? { ...m, content: m.content + text, loading: false }
+                  : m
+              ));
+            }
+          } catch { /* */ }
+        }
+      }
+    } catch (err) {
+      setMessages(prev => prev.map(m =>
+        m.id === assistantId
+          ? { ...m, content: "Sorry, I couldn't get an answer. Please try again.", loading: false }
+          : m
+      ));
+    } finally {
+      setIsStreaming(false);
+      setTimeout(() => inputRef.current?.focus(), 50);
+    }
+  }
+
+  function handleKey(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(input); }
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      {/* Backend filter */}
+      <div className="flex items-center gap-2 flex-wrap">
+        <span className="text-xs text-white/30 font-semibold">Focus on:</span>
+        {[
+          { id: "all", label: "All Backends" },
+          { id: "level", label: "Level Debt" },
+          { id: "pinnacle", label: "Pinnacle" },
+          { id: "arnoldsmith", label: "Arnold & Smith" },
+        ].map(opt => (
+          <button key={opt.id} onClick={() => setBackend(opt.id)}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition ${
+              backend === opt.id
+                ? "bg-violet-600/20 border-violet-500/40 text-violet-300"
+                : "bg-white/5 border-white/10 text-white/30 hover:text-white/60"
+            }`}>
+            {opt.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Chat area */}
+      <div className="bg-[#0d1b30] border border-white/8 rounded-2xl overflow-hidden flex flex-col min-h-[420px]">
+
+        {/* Messages */}
+        <div className="flex-1 overflow-y-auto p-5 flex flex-col gap-4 max-h-[520px]">
+          {messages.length === 0 && (
+            <div className="flex flex-col items-center gap-6 py-8 text-center">
+              <div className="w-14 h-14 rounded-2xl bg-violet-600/15 border border-violet-500/20 flex items-center justify-center">
+                <Sparkles className="w-6 h-6 text-violet-400" />
+              </div>
+              <div className="flex flex-col gap-1">
+                <p className="text-sm font-bold text-white/60">Ask anything about enrollment guidelines</p>
+                <p className="text-xs text-white/25">I'll search the knowledge base and give you a direct answer</p>
+              </div>
+              <div className="flex flex-col gap-2 w-full max-w-lg">
+                {SUGGESTED_QUESTIONS.slice(0, 4).map(q => (
+                  <button key={q} onClick={() => sendMessage(q)}
+                    className="text-left text-xs text-white/40 hover:text-white/70 bg-white/3 hover:bg-white/8 border border-white/5 hover:border-white/15 rounded-xl px-4 py-2.5 transition leading-relaxed">
+                    {q}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {messages.map(msg => (
+            <div key={msg.id} className={`flex gap-3 ${msg.role === "user" ? "flex-row-reverse" : "flex-row"}`}>
+              {/* Avatar */}
+              <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${
+                msg.role === "user"
+                  ? "bg-sky-600/20 border border-sky-500/30"
+                  : "bg-violet-600/20 border border-violet-500/30"
+              }`}>
+                {msg.role === "user"
+                  ? <span className="text-[10px] font-bold text-sky-300">You</span>
+                  : <Bot className="w-3.5 h-3.5 text-violet-400" />}
+              </div>
+
+              {/* Bubble */}
+              <div className={`flex flex-col gap-2 max-w-[85%] ${msg.role === "user" ? "items-end" : "items-start"}`}>
+                <div className={`px-4 py-3 rounded-2xl text-sm leading-relaxed ${
+                  msg.role === "user"
+                    ? "bg-sky-600/20 border border-sky-500/20 text-white/85"
+                    : "bg-white/5 border border-white/8 text-white/80"
+                }`}>
+                  {msg.loading
+                    ? <span className="flex items-center gap-2 text-white/30 italic">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" /> Thinking…
+                      </span>
+                    : <span className="whitespace-pre-wrap">{msg.content}</span>}
+                </div>
+
+                {/* Sources */}
+                {msg.role === "assistant" && !msg.loading && msg.sources && msg.sources.length > 0 && (
+                  <div className="flex flex-wrap gap-1 px-1">
+                    {[...new Map(msg.sources.map(s => [`${s.backend}-${s.section}`, s])).values()].slice(0, 4).map(s => (
+                      <span key={`${s.backend}-${s.section}`}
+                        className="text-[10px] text-white/25 bg-white/5 border border-white/8 px-2 py-0.5 rounded-full">
+                        {s.backend} · {s.section}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          ))}
+          <div ref={bottomRef} />
+        </div>
+
+        {/* Suggested follow-ups when chat has messages */}
+        {messages.length > 0 && !isStreaming && (
+          <div className="px-5 py-2 border-t border-white/5 flex gap-2 overflow-x-auto">
+            {SUGGESTED_QUESTIONS.slice(4).map(q => (
+              <button key={q} onClick={() => sendMessage(q)}
+                className="text-[11px] text-white/30 hover:text-white/60 bg-white/3 hover:bg-white/8 border border-white/5 rounded-xl px-3 py-1.5 whitespace-nowrap transition shrink-0">
+                {q}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* Input */}
+        <div className="border-t border-white/8 p-4 flex gap-3 items-end">
+          <textarea
+            ref={inputRef}
+            value={input}
+            onChange={e => setInput(e.target.value)}
+            onKeyDown={handleKey}
+            placeholder="Ask about any enrollment rule, creditor, debt type, or calculation…"
+            rows={2}
+            className="flex-1 bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white placeholder-white/20 resize-none focus:outline-none focus:border-violet-500/40 focus:ring-1 focus:ring-violet-500/15 transition leading-relaxed"
+          />
+          <button
+            onClick={() => sendMessage(input)}
+            disabled={!input.trim() || isStreaming}
+            className="flex items-center justify-center w-10 h-10 rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-30 disabled:cursor-not-allowed text-white transition shadow-lg shadow-violet-900/30 shrink-0"
+          >
+            {isStreaming
+              ? <Loader2 className="w-4 h-4 animate-spin" />
+              : <Send className="w-4 h-4" />}
+          </button>
+        </div>
+      </div>
+
+      {/* Clear chat */}
+      {messages.length > 0 && (
+        <button onClick={() => setMessages([])}
+          className="self-start text-xs text-white/20 hover:text-white/50 transition flex items-center gap-1.5 px-3 py-1.5 rounded-lg hover:bg-white/5">
+          <RotateCcw className="w-3 h-3" /> Clear conversation
+        </button>
+      )}
+    </div>
+  );
+}
+
+/* ══════════════════════════════════════════════════════════════════
    MAIN PAGE
 ══════════════════════════════════════════════════════════════════ */
-type Tab = "knowledge" | "search" | "verify";
+type Tab = "knowledge" | "search" | "verify" | "ai";
 
 export default function Knowledge() {
   const [tab, setTab] = useState<Tab>("knowledge");
 
-  const tabs: { id: Tab; label: string; icon: typeof BookOpen }[] = [
-    { id: "knowledge", label: "Book of Knowledge", icon: BookOpen },
-    { id: "search",    label: "Search",             icon: Search },
-    { id: "verify",    label: "Verify Enrollment",  icon: ClipboardCheck },
+  const tabs: { id: Tab; label: string; icon: typeof BookOpen; shortLabel: string }[] = [
+    { id: "knowledge", label: "Book of Knowledge", icon: BookOpen,       shortLabel: "Knowledge" },
+    { id: "search",    label: "Search",             icon: Search,         shortLabel: "Search"    },
+    { id: "verify",    label: "Verify Enrollment",  icon: ClipboardCheck, shortLabel: "Verify"    },
+    { id: "ai",        label: "AI Assistant",        icon: MessageCircle,  shortLabel: "AI"        },
   ];
 
   return (
@@ -602,19 +866,21 @@ export default function Knowledge() {
 
         {/* Tab bar */}
         <div className="flex items-center bg-white/5 rounded-2xl p-1 gap-1">
-          {tabs.map(({ id, label, icon: Icon }) => (
+          {tabs.map(({ id, label, icon: Icon, shortLabel }) => (
             <button
               key={id}
               onClick={() => setTab(id)}
-              className={`flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition ${
+              className={`flex-1 flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
                 tab === id
-                  ? "bg-[#0d1b30] text-white shadow border border-white/8"
+                  ? id === "ai"
+                    ? "bg-violet-600/20 border border-violet-500/30 text-violet-200 shadow"
+                    : "bg-[#0d1b30] text-white shadow border border-white/8"
                   : "text-white/35 hover:text-white/70"
               }`}
             >
-              <Icon className="w-4 h-4" />
+              <Icon className={`w-4 h-4 ${tab === id && id === "ai" ? "text-violet-400" : ""}`} />
               <span className="hidden sm:inline">{label}</span>
-              <span className="sm:hidden">{id === "knowledge" ? "Knowledge" : id === "search" ? "Search" : "Verify"}</span>
+              <span className="sm:hidden">{shortLabel}</span>
             </button>
           ))}
         </div>
@@ -623,6 +889,7 @@ export default function Knowledge() {
         {tab === "knowledge" && <KnowledgeBook />}
         {tab === "search"    && <SearchTab />}
         {tab === "verify"    && <VerifyTab />}
+        {tab === "ai"        && <AIAssistantTab />}
 
       </div>
     </div>
