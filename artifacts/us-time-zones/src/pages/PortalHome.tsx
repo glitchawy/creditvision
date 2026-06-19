@@ -83,9 +83,9 @@ const APPS = [
     badge: "Quiz",
   },
   {
-    path: "/manager",
-    label: "Manager Dashboard",
-    description: "Deep analytics: agent performance, enrollment trends, call volume, and bonus tracking.",
+    path: "/admin",
+    label: "Admin Analytics",
+    description: "Full analytics: KPIs, agent goals, conversion rate, enrollment trends, verifications, and competitions.",
     icon: BarChart3,
     color: "from-sky-600/30 to-cyan-800/10 border-cyan-500/25",
     iconColor: "text-cyan-400",

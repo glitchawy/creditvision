@@ -1,11 +1,12 @@
 import { useState, useEffect, useMemo, useCallback } from "react";
 import {
-  BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Cell,
+  BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid,
 } from "recharts";
 import {
   Lock, RefreshCw, Download, Users, TrendingUp, DollarSign, Phone,
   ClipboardCheck, Trophy, ChevronUp, ChevronDown, ChevronsUpDown,
   CheckCircle2, AlertCircle, XCircle, Shield, Calendar, BarChart2,
+  Clock, Target, Percent, Star, PhoneCall,
 } from "lucide-react";
 
 /* ─── Types ──────────────────────────────────────────────────────── */
@@ -220,12 +221,23 @@ function ChartTooltip({ active, payload, label }: Record<string, unknown>) {
   );
 }
 
+/* ─── Mini progress bar ──────────────────────────────────────────── */
+function MiniBar({ value, max, color = "bg-sky-500" }: { value: number; max: number; color?: string }) {
+  const pct = max > 0 ? Math.min(100, (value / max) * 100) : 0;
+  return (
+    <div className="w-full h-1.5 bg-white/8 rounded-full overflow-hidden">
+      <div className={`h-full ${color} rounded-full transition-all`} style={{ width: `${pct}%` }} />
+    </div>
+  );
+}
+
 /* ─── Main Dashboard ─────────────────────────────────────────────── */
 function Dashboard({ adminPw }: { adminPw: string }) {
   const [data, setData] = useState<Analytics | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const [expandedGoalAgent, setExpandedGoalAgent] = useState<string | null>(null);
 
   const [agentSort, setAgentSort] = useState<{ col: string; dir: SortDir }>({ col: "rank", dir: "asc" });
   const [enrSort, setEnrSort] = useState<{ col: string; dir: SortDir }>({ col: "enrolledAt", dir: "desc" });
@@ -348,6 +360,21 @@ function Dashboard({ adminPw }: { adminPw: string }) {
 
   const ov = data.overview;
 
+  /* derived KPIs */
+  const totalLeads        = data.agents.reduce((s, a) => s + (a.leadsAssigned ?? 0), 0);
+  const conversionRate    = totalLeads > 0 ? Math.round(ov.totalEnrollments / totalLeads * 100) : 0;
+  const monthlyCallTotal  = data.dailyAgg.reduce((s, d) => s + d.totalCalls, 0);
+  const monthlyTalkTotal  = data.dailyAgg.reduce((s, d) => s + d.totalTalkSeconds, 0);
+  const bonusEligibleCnt  = data.agents.filter(a => a.bonusEligible).length;
+  const verifPassRate     = ov.totalVerifications > 0
+    ? Math.round(data.verifications.byResult.pass / ov.totalVerifications * 100) : 0;
+  const avgTalkPerCall    = ov.totalCallsToday > 0
+    ? Math.round(ov.totalTalkSecondsToday / ov.totalCallsToday) : 0;
+  const topAgent          = data.agents.length > 0
+    ? data.agents.reduce((b, a) => a.monthDealCount > b.monthDealCount ? a : b)
+    : null;
+  const maxAgentCalls     = Math.max(...data.agents.map(a => a.todayCallCount), 1);
+
   /* chart colors */
   const BAR_CALLS = "#38bdf8";
   const BAR_TALK  = "#818cf8";
@@ -374,17 +401,29 @@ function Dashboard({ adminPw }: { adminPw: string }) {
 
       {/* ── Overview KPIs ── */}
       <Section title="Overview" icon={BarChart2}>
+        {/* Row 1 — Enrollment & revenue */}
+        <p className="text-[10px] font-bold uppercase tracking-widest text-white/20 mb-1">Enrollment & Revenue</p>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-5">
+          <KPI icon={TrendingUp}    label="Enrollments (Month)"  value={String(ov.totalEnrollments)}           color="emerald" sub={`Period: ${month}`} />
+          <KPI icon={Target}        label="Total Leads Assigned" value={totalLeads.toLocaleString()}           color="sky" />
+          <KPI icon={Percent}       label="Conversion Rate"      value={`${conversionRate}%`}                  color="violet" sub="Enrollments ÷ leads" />
+          <KPI icon={DollarSign}    label="Total Debt Enrolled"  value={fmt$(ov.totalDebtCents)}               color="amber" sub={ov.totalEnrollments > 0 ? `Avg ${fmt$(Math.round(ov.totalDebtCents / ov.totalEnrollments))} / deal` : undefined} />
+        </div>
+        {/* Row 2 — Team activity */}
+        <p className="text-[10px] font-bold uppercase tracking-widest text-white/20 mb-1">Team Activity</p>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-5">
+          <KPI icon={PhoneCall}     label="Calls Today"          value={ov.totalCallsToday.toLocaleString()}   color="sky" sub={fmtMin(ov.totalTalkSecondsToday) + " talk time"} />
+          <KPI icon={Clock}         label="Avg Talk / Call"      value={avgTalkPerCall > 0 ? fmtMin(avgTalkPerCall) : "—"} color="teal" sub="Today's average" />
+          <KPI icon={Phone}         label="Monthly Call Total"   value={monthlyCallTotal.toLocaleString()}     color="sky" sub={`Month of ${month}`} />
+          <KPI icon={Clock}         label="Monthly Talk Time"    value={fmtMin(monthlyTalkTotal)}              color="violet" sub={`Month of ${month}`} />
+        </div>
+        {/* Row 3 — Bonuses & compliance */}
+        <p className="text-[10px] font-bold uppercase tracking-widest text-white/20 mb-1">Bonuses & Compliance</p>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          <KPI icon={Users}         label="Total Agents"        value={String(ov.totalAgents)}                 color="sky" />
-          <KPI icon={TrendingUp}    label="Enrollments"         value={String(ov.totalEnrollments)}            color="emerald" sub={`This month (${month})`} />
-          <KPI icon={DollarSign}    label="Total Debt Enrolled" value={fmt$(ov.totalDebtCents)}                color="amber" />
-          <KPI icon={Trophy}        label="Est. Total Bonuses"  value={"$" + ov.totalEstimatedBonus.toLocaleString("en-US", {maximumFractionDigits:0})} color="violet" />
-          <KPI icon={Phone}         label="Calls Today"         value={ov.totalCallsToday.toLocaleString()}    color="sky" sub={fmtMin(ov.totalTalkSecondsToday) + " talk time"} />
-          <KPI icon={ClipboardCheck} label="Verifications"      value={String(ov.totalVerifications)}          color="teal" sub="All time" />
-          <KPI icon={Trophy}        label="Active Competitions"  value={String(ov.activeCompetitions)}         color="rose" />
-          <KPI icon={BarChart2}     label="Avg. Debt / Deal"
-            value={ov.totalEnrollments > 0 ? fmt$(Math.round(ov.totalDebtCents / ov.totalEnrollments)) : "$0"}
-            color="amber" />
+          <KPI icon={Trophy}        label="Est. Total Bonuses"   value={"$" + ov.totalEstimatedBonus.toLocaleString("en-US", {maximumFractionDigits:0})} color="amber" />
+          <KPI icon={CheckCircle2}  label="Bonus Eligible"       value={`${bonusEligibleCnt} / ${ov.totalAgents}`} color="emerald" sub="Agents on track" />
+          <KPI icon={ClipboardCheck} label="Verif. Pass Rate"    value={`${verifPassRate}%`}                   color="teal" sub={`${ov.totalVerifications} total verifs`} />
+          <KPI icon={Star}          label="Top Performer"        value={topAgent?.username ?? "—"}             color="rose" sub={topAgent ? `${topAgent.monthDealCount} deals · ${fmt$(topAgent.monthDebtCents)}` : undefined} />
         </div>
       </Section>
 
@@ -455,6 +494,92 @@ function Dashboard({ adminPw }: { adminPw: string }) {
               )}
             </tbody>
           </table>
+        </div>
+      </Section>
+
+      {/* ── Agent Goal Tracker ── */}
+      <Section title="Agent Goal Tracker" icon={Target}>
+        <div className="rounded-2xl border border-white/8 overflow-hidden">
+          <div className="divide-y divide-white/5">
+            {sortedAgents.map(a => {
+              const expanded = expandedGoalAgent === a.id;
+              const callPct  = Math.min(100, (a.todayCallCount / (a.goals?.dailyCallTarget ?? 100)) * 100);
+              const talkPct  = Math.min(100, (a.todayTalkSeconds / ((a.goals?.dailyTalkMinTarget ?? 150) * 60)) * 100);
+              const dealPct  = Math.min(100, (a.monthDealCount / (a.goals?.monthlyDealTarget ?? 5)) * 100);
+              const teamCallShare = maxAgentCalls > 0 ? Math.round((a.todayCallCount / maxAgentCalls) * 100) : 0;
+              const convRate = (a.leadsAssigned ?? 0) > 0
+                ? Math.round((a.monthDealCount / (a.leadsAssigned ?? 1)) * 100) : 0;
+              const overallScore = Math.round((callPct + talkPct + dealPct) / 3);
+              return (
+                <div key={a.id}>
+                  <button
+                    onClick={() => setExpandedGoalAgent(expanded ? null : a.id)}
+                    className="w-full flex items-center gap-4 px-5 py-4 hover:bg-white/3 transition text-left bg-[#0d1b30]">
+                    <span className="text-white/20 text-xs font-bold w-5 shrink-0">#{a.rank}</span>
+                    <div className="w-8 h-8 rounded-full bg-sky-600/30 flex items-center justify-center shrink-0">
+                      <span className="text-[11px] font-bold text-white uppercase">{a.username.charAt(0)}</span>
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 mb-1.5">
+                        <span className="text-white text-sm font-semibold">{a.username}</span>
+                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                          a.plan === "RMS" ? "bg-sky-500/15 border-sky-500/30 text-sky-300" :
+                          a.plan === "Kuber" ? "bg-violet-500/15 border-violet-500/30 text-violet-300" :
+                          "bg-amber-500/15 border-amber-500/30 text-amber-300"
+                        }`}>{a.plan}</span>
+                        {a.bonusEligible && <span className="text-[10px] text-emerald-400 border border-emerald-500/20 bg-emerald-500/8 rounded-full px-2 py-0.5">Eligible</span>}
+                      </div>
+                      {/* overall progress strip */}
+                      <div className="flex items-center gap-2">
+                        <div className="flex-1 h-1 bg-white/6 rounded-full overflow-hidden">
+                          <div className={`h-full rounded-full transition-all ${overallScore >= 100 ? "bg-emerald-500" : overallScore >= 70 ? "bg-amber-400" : "bg-red-500"}`}
+                            style={{ width: `${overallScore}%` }} />
+                        </div>
+                        <span className="text-[10px] text-white/30 shrink-0">{overallScore}% overall</span>
+                      </div>
+                    </div>
+                    <div className="shrink-0 text-right hidden sm:block">
+                      <p className="text-amber-400 text-sm font-bold">${a.estimatedBonus.toLocaleString("en-US", {maximumFractionDigits:0})}</p>
+                      <p className="text-white/20 text-xs">{a.monthDealCount} deal{a.monthDealCount !== 1 ? "s" : ""}</p>
+                    </div>
+                    <ChevronDown className={`w-4 h-4 text-white/20 shrink-0 transition-transform ${expanded ? "rotate-180" : ""}`} />
+                  </button>
+                  {expanded && (
+                    <div className="px-5 pb-5 pt-3 bg-white/2 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+                      <div>
+                        <p className="text-[10px] text-white/30 mb-1.5 font-semibold uppercase tracking-wide">Calls Today</p>
+                        <MiniBar value={a.todayCallCount} max={a.goals?.dailyCallTarget ?? 100} color={callPct >= 100 ? "bg-emerald-500" : "bg-sky-500"} />
+                        <p className="text-xs text-white/45 mt-1">{a.todayCallCount} / {a.goals?.dailyCallTarget ?? 100} ({Math.round(callPct)}%)</p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] text-white/30 mb-1.5 font-semibold uppercase tracking-wide">Talk Time</p>
+                        <MiniBar value={a.todayTalkSeconds} max={(a.goals?.dailyTalkMinTarget ?? 150) * 60} color={talkPct >= 100 ? "bg-emerald-500" : "bg-violet-500"} />
+                        <p className="text-xs text-white/45 mt-1">{fmtMin(a.todayTalkSeconds)} / {a.goals?.dailyTalkMinTarget ?? 150}m ({Math.round(talkPct)}%)</p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] text-white/30 mb-1.5 font-semibold uppercase tracking-wide">Deals (Month)</p>
+                        <MiniBar value={a.monthDealCount} max={a.goals?.monthlyDealTarget ?? 5} color={dealPct >= 100 ? "bg-emerald-500" : "bg-amber-500"} />
+                        <p className="text-xs text-white/45 mt-1">{a.monthDealCount} / {a.goals?.monthlyDealTarget ?? 5} ({Math.round(dealPct)}%)</p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] text-white/30 mb-1.5 font-semibold uppercase tracking-wide">Conversion Rate</p>
+                        <MiniBar value={convRate} max={100} color="bg-teal-500" />
+                        <p className="text-xs text-white/45 mt-1">{convRate}% ({a.monthDealCount} deals / {a.leadsAssigned ?? 0} leads)</p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] text-white/30 mb-1.5 font-semibold uppercase tracking-wide">Team Call Share</p>
+                        <MiniBar value={teamCallShare} max={100} color="bg-rose-500" />
+                        <p className="text-xs text-white/45 mt-1">{teamCallShare}% of top agent</p>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+            {sortedAgents.length === 0 && (
+              <div className="bg-[#0d1b30] px-4 py-10 text-center text-white/20 text-sm">No agents found</div>
+            )}
+          </div>
         </div>
       </Section>
 

@@ -14,7 +14,6 @@ import Knowledge from "@/pages/Knowledge";
 import Admin from "@/pages/Admin";
 import Callbacks from "@/pages/Callbacks";
 import Trainer from "@/pages/Trainer";
-import ManagerDashboard from "@/pages/ManagerDashboard";
 import {
   Shield, BookMarked, X, ChevronRight, LayoutGrid, LogOut, User, ChevronLeft,
   Bot, Send, Loader2,
@@ -329,7 +328,6 @@ const PAGE_LABELS: Record<string, string> = {
   "/knowledge":   "Knowledge",
   "/callbacks":   "Callback Scheduler",
   "/trainer":     "Agent Trainer",
-  "/manager":     "Manager Dashboard",
   "/admin":       "Admin",
 };
 
@@ -434,7 +432,6 @@ function Router() {
         <Route path="/knowledge" component={Knowledge} />
         <Route path="/callbacks" component={Callbacks} />
         <Route path="/trainer" component={Trainer} />
-        <Route path="/manager" component={ManagerDashboard} />
         <Route path="/admin" component={Admin} />
         <Route component={NotFound} />
       </Switch>
