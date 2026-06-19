@@ -13,8 +13,7 @@ import TextToSpeech from "@/pages/TextToSpeech";
 import Knowledge from "@/pages/Knowledge";
 import Admin from "@/pages/Admin";
 import {
-  Clock, PhoneCall, BarChart2, Trophy, Mic2, BookOpen, Shield,
-  BookMarked, X, ChevronRight, LayoutGrid, LogOut, User,
+  Shield, BookMarked, X, ChevronRight, LayoutGrid, LogOut, User, ChevronLeft,
 } from "lucide-react";
 
 const queryClient = new QueryClient();
@@ -167,21 +166,24 @@ function QuickRefPanel() {
   );
 }
 
+/* ── Page label map ─────────────────────────────────────────── */
+const PAGE_LABELS: Record<string, string> = {
+  "/time-zones":  "Time Zones",
+  "/queue":       "Call Queue",
+  "/counter":     "Call Counter",
+  "/leaderboard": "Leaderboard",
+  "/tts":         "Text to Speech",
+  "/knowledge":   "Knowledge",
+  "/admin":       "Admin",
+};
+
 /* ── Navigation ──────────────────────────────────────────────── */
 function TopBar() {
   const [location, navigate] = useLocation();
   const session = useSession();
 
-  const tabs = [
-    { path: "/time-zones", label: "Time Zones",     icon: Clock },
-    { path: "/queue",      label: "Call Queue",     icon: PhoneCall },
-    { path: "/counter",    label: "Call Counter",   icon: BarChart2 },
-    { path: "/leaderboard",label: "Leaderboard",    icon: Trophy },
-    { path: "/tts",        label: "Text to Speech", icon: Mic2 },
-    { path: "/knowledge",  label: "Knowledge",      icon: BookOpen },
-  ];
-
   const isPortal = location === "/";
+  const pageLabel = Object.entries(PAGE_LABELS).find(([p]) => location.startsWith(p))?.[1];
 
   function signOut() {
     localStorage.removeItem("counter-session-v1");
@@ -191,38 +193,31 @@ function TopBar() {
 
   return (
     <div className="sticky top-0 z-50 bg-[#070e1a]/95 backdrop-blur border-b border-white/8">
-      <div className="max-w-7xl mx-auto px-4 flex items-center gap-1 py-2">
+      <div className="max-w-7xl mx-auto px-4 flex items-center gap-2 py-2">
 
         {/* Portal home button */}
         <button
           onClick={() => navigate("/")}
           title="Portal Home"
-          className={`flex items-center justify-center w-9 h-9 rounded-xl transition shrink-0 mr-1
+          className={`flex items-center justify-center w-9 h-9 rounded-xl transition shrink-0
             ${isPortal ? "bg-sky-600 text-white" : "text-white/30 hover:text-white/70 hover:bg-white/8"}`}
         >
           <LayoutGrid className="w-4 h-4" />
         </button>
 
-        {/* Divider */}
-        <div className="w-px h-5 bg-white/10 mr-1 shrink-0" />
+        {/* Breadcrumb on sub-pages */}
+        {!isPortal && pageLabel && (
+          <div className="flex items-center gap-1.5 text-sm">
+            <ChevronLeft className="w-3.5 h-3.5 text-white/20" />
+            <span className="font-semibold text-white/70">{pageLabel}</span>
+          </div>
+        )}
 
-        {/* Page tabs */}
-        <div className="flex items-center gap-1 flex-1 overflow-x-auto scrollbar-none min-w-0">
-          {tabs.map(({ path, label, icon: Icon }) => {
-            const active = location.startsWith(path);
-            return (
-              <button key={path} onClick={() => navigate(path)}
-                className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition whitespace-nowrap shrink-0
-                  ${active ? "bg-sky-600 text-white shadow-lg shadow-sky-900/40" : "text-white/50 hover:text-white hover:bg-white/8"}`}>
-                <Icon className="w-4 h-4" />
-                <span className="hidden md:block">{label}</span>
-              </button>
-            );
-          })}
-        </div>
+        {/* Spacer */}
+        <div className="flex-1" />
 
         {/* Account info */}
-        <div className="flex items-center gap-2 shrink-0 ml-2">
+        <div className="flex items-center gap-2 shrink-0">
           {session ? (
             <>
               {session.plan && (
@@ -256,7 +251,7 @@ function TopBar() {
 
           {/* Admin */}
           <button onClick={() => navigate("/admin")}
-            title="Admin Analytics"
+            title="Admin"
             className={`flex items-center justify-center w-9 h-9 rounded-xl transition
               ${location.startsWith("/admin") ? "bg-sky-600 text-white" : "text-white/20 hover:text-white/60 hover:bg-white/8"}`}>
             <Shield className="w-4 h-4" />
