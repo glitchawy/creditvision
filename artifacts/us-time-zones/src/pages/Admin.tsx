@@ -26,6 +26,7 @@ interface AgentStat {
   bonusEligible: boolean;
   rmsBonus: Record<string, number | boolean> | null;
   kuberBonus: Record<string, number | boolean> | null;
+  goals: { dailyCallTarget: number; dailyTalkMinTarget: number; monthlyDealTarget: number };
 }
 interface Enrollment {
   id: string;
@@ -225,6 +226,7 @@ function Dashboard({ adminPw }: { adminPw: string }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7));
+
   const [agentSort, setAgentSort] = useState<{ col: string; dir: SortDir }>({ col: "rank", dir: "asc" });
   const [enrSort, setEnrSort] = useState<{ col: string; dir: SortDir }>({ col: "enrolledAt", dir: "desc" });
 
@@ -242,6 +244,12 @@ function Dashboard({ adminPw }: { adminPw: string }) {
   }, [month, adminPw]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
+
+  // Auto-refresh every 60 seconds
+  useEffect(() => {
+    const id = setInterval(() => { fetchData(); }, 60_000);
+    return () => clearInterval(id);
+  }, [fetchData]);
 
   function toggleSort(current: { col: string; dir: SortDir }, col: string, set: (v: { col: string; dir: SortDir }) => void) {
     if (current.col === col) set({ col, dir: current.dir === "asc" ? "desc" : "asc" });
@@ -409,10 +417,31 @@ function Dashboard({ adminPw }: { adminPw: string }) {
                       "bg-amber-500/15 border-amber-500/30 text-amber-300"
                     }`}>{a.plan}</span>
                   </td>
-                  <td className="px-3 py-2.5 text-white/80 font-bold">{a.monthDealCount}</td>
+                  <td className="px-3 py-2.5 text-white/80 font-bold">
+                    <span className={a.monthDealCount >= (a.goals?.monthlyDealTarget ?? 5) ? "text-emerald-300" : ""}>{a.monthDealCount}</span>
+                    <span className="text-white/20 text-xs ml-1">/{a.goals?.monthlyDealTarget ?? 5}</span>
+                  </td>
                   <td className="px-3 py-2.5 text-emerald-300 font-semibold">{fmt$(a.monthDebtCents)}</td>
-                  <td className="px-3 py-2.5 text-white/60">{a.todayCallCount}</td>
-                  <td className="px-3 py-2.5 text-white/60">{fmtMin(a.todayTalkSeconds)}</td>
+                  <td className={`px-3 py-2.5 font-semibold ${
+                    a.todayCallCount >= (a.goals?.dailyCallTarget ?? 100)
+                      ? "text-emerald-300"
+                      : a.todayCallCount >= (a.goals?.dailyCallTarget ?? 100) * 0.7
+                        ? "text-amber-300"
+                        : "text-red-400/80"
+                  }`}>
+                    {a.todayCallCount}
+                    <span className="text-white/20 text-xs ml-1">/{a.goals?.dailyCallTarget ?? 100}</span>
+                  </td>
+                  <td className={`px-3 py-2.5 font-semibold ${
+                    a.todayTalkSeconds / 60 >= (a.goals?.dailyTalkMinTarget ?? 150)
+                      ? "text-emerald-300"
+                      : a.todayTalkSeconds / 60 >= (a.goals?.dailyTalkMinTarget ?? 150) * 0.7
+                        ? "text-amber-300"
+                        : "text-red-400/80"
+                  }`}>
+                    {fmtMin(a.todayTalkSeconds)}
+                    <span className="text-white/20 text-xs ml-1">/{a.goals?.dailyTalkMinTarget ?? 150}m</span>
+                  </td>
                   <td className="px-3 py-2.5 text-amber-300 font-bold">${a.estimatedBonus.toLocaleString("en-US", {maximumFractionDigits:0})}</td>
                   <td className="px-3 py-2.5">
                     {a.bonusEligible

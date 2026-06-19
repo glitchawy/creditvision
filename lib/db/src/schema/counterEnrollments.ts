@@ -10,6 +10,7 @@ export const counterEnrollmentsTable = pgTable("counter_enrollments", {
   month: text("month").notNull(), // "YYYY-MM"
   planAssigned: text("plan_assigned").notNull().default("RMS"), // "RMS" | "Kuber"
   enrolledAt: timestamp("enrolled_at", { withTimezone: true }).notNull().defaultNow(),
+  notes: text("notes").default(""),
 });
 
 export const insertCounterEnrollmentSchema = createInsertSchema(counterEnrollmentsTable).omit({ id: true, enrolledAt: true });

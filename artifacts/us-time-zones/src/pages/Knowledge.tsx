@@ -3,7 +3,7 @@ import {
   BookOpen, Search, ClipboardCheck, ChevronDown, ChevronUp,
   CheckCircle2, XCircle, AlertCircle, RotateCcw, ArrowRight,
   ArrowLeft, Info, X, MessageCircle, Send, Bot, Loader2, Sparkles,
-  History, RefreshCw, User, Users, ChevronRight, ImagePlus,
+  History, RefreshCw, User, Users, ChevronRight, ImagePlus, Copy, Check,
 } from "lucide-react";
 import {
   backends, buildSearchIndex,
@@ -266,6 +266,8 @@ type Answers = Record<string, AnswerVal>;
 
 interface SavedRecord { id: string; createdAt: string }
 
+interface RecentLookup { enrollmentId: string; backendName: string; overallResult: string; date: string; }
+
 function VerifyTab() {
   const [enrollmentId, setEnrollmentId] = useState("");
   const [backendId, setBackendId]       = useState<string | null>(null);
@@ -277,6 +279,10 @@ function VerifyTab() {
   const [saved, setSaved]               = useState<SavedRecord | null>(null);
   const [saveError, setSaveError]       = useState<string | null>(null);
   const enrollmentIdRef                 = useRef<HTMLInputElement>(null);
+  const [recentLookups, setRecentLookups] = useState<RecentLookup[]>(() => {
+    try { return JSON.parse(localStorage.getItem("verify-recent-lookups") ?? "[]") as RecentLookup[]; }
+    catch { return []; }
+  });
 
   const verifyBackends = backends.filter(b => b.steps.length > 0);
   const b = backendId ? backends.find(x => x.id === backendId) : null;
@@ -345,6 +351,16 @@ function VerifyTab() {
       if (!resp.ok) throw new Error("Save failed");
       const row = await resp.json() as SavedRecord;
       setSaved(row);
+      // Save to recent lookups
+      const newEntry: RecentLookup = {
+        enrollmentId: enrollmentId.trim(),
+        backendName: b?.name ?? "",
+        overallResult,
+        date: new Date().toLocaleDateString("en-US", { month: "short", day: "numeric" }),
+      };
+      const updated = [newEntry, ...recentLookups].slice(0, 10);
+      setRecentLookups(updated);
+      localStorage.setItem("verify-recent-lookups", JSON.stringify(updated));
     } catch {
       setSaveError("Could not save — please try again.");
     } finally {
@@ -372,6 +388,28 @@ function VerifyTab() {
             autoFocus
           />
         </div>
+
+        {/* Recent lookups */}
+        {!enrollmentId.trim() && recentLookups.length > 0 && (
+          <div className="flex flex-col gap-2">
+            <h3 className="text-xs font-bold text-white/30 uppercase tracking-widest">Recent Lookups</h3>
+            <div className="flex flex-col gap-1.5">
+              {recentLookups.slice(0, 5).map((r, i) => (
+                <button key={i} onClick={() => setEnrollmentId(r.enrollmentId)}
+                  className="flex items-center gap-3 bg-[#0d1b30] border border-white/6 hover:border-white/15 rounded-xl px-4 py-2.5 transition text-left group">
+                  <span className="font-mono text-sm text-white/70 group-hover:text-white/90 flex-1">{r.enrollmentId}</span>
+                  <span className="text-xs text-white/30">{r.backendName}</span>
+                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                    r.overallResult === "pass" ? "bg-emerald-500/15 text-emerald-300"
+                    : r.overallResult === "fail" ? "bg-red-500/15 text-red-300"
+                    : "bg-amber-500/15 text-amber-300"
+                  }`}>{r.overallResult}</span>
+                  <span className="text-[11px] text-white/20">{r.date}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Backend picker */}
         {enrollmentId.trim() && (
@@ -685,7 +723,7 @@ interface ChatMsg {
   id: string;
   role: "user" | "assistant";
   content: string;
-  image?: string;
+  images?: string[];
   sources?: { backend: string; section: string }[];
   loading?: boolean;
 }
@@ -702,18 +740,36 @@ const SUGGESTED_QUESTIONS = [
 ];
 
 function AIAssistantTab() {
-  const [messages, setMessages]       = useState<ChatMsg[]>([]);
-  const [input, setInput]             = useState("");
-  const [backend, setBackend]         = useState<string>("all");
-  const [isStreaming, setIsStreaming]  = useState(false);
-  const [pendingImage, setPendingImage] = useState<string | null>(null);
-  const [pendingMime, setPendingMime]  = useState<string>("image/png");
-  const bottomRef                     = useRef<HTMLDivElement>(null);
-  const inputRef                      = useRef<HTMLTextAreaElement>(null);
-  const fileInputRef                  = useRef<HTMLInputElement>(null);
+  const [messages, setMessages]         = useState<ChatMsg[]>(() => {
+    try {
+      const s = JSON.parse(localStorage.getItem("counter-session-v1") ?? "{}") as { username?: string };
+      const key = `ai-chat-history-${s.username ?? "guest"}`;
+      const saved = JSON.parse(localStorage.getItem(key) ?? "[]") as ChatMsg[];
+      return Array.isArray(saved) ? saved.filter(m => !m.loading) : [];
+    } catch { return []; }
+  });
+  const [input, setInput]               = useState("");
+  const [backend, setBackend]           = useState<string>("all");
+  const [isStreaming, setIsStreaming]    = useState(false);
+  const [pendingImages, setPendingImages] = useState<string[]>([]);
+  const [pendingMimes, setPendingMimes]   = useState<string[]>([]);
+  const [copiedMsgId, setCopiedMsgId]   = useState<string | null>(null);
+  const bottomRef                       = useRef<HTMLDivElement>(null);
+  const inputRef                        = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef                    = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages]);
+
+  useEffect(() => {
+    try {
+      const s = JSON.parse(localStorage.getItem("counter-session-v1") ?? "{}") as { username?: string };
+      const key = `ai-chat-history-${s.username ?? "guest"}`;
+      const nonLoading = messages.filter(m => !m.loading);
+      if (nonLoading.length > 0) localStorage.setItem(key, JSON.stringify(nonLoading.slice(-60)));
+      else localStorage.removeItem(key);
+    } catch { /* */ }
   }, [messages]);
 
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
@@ -722,8 +778,8 @@ function AIAssistantTab() {
     if (!file.type.startsWith("image/")) return;
     const reader = new FileReader();
     reader.onload = ev => {
-      setPendingImage(ev.target?.result as string);
-      setPendingMime(file.type);
+      setPendingImages(prev => prev.length < 3 ? [...prev, ev.target?.result as string] : prev);
+      setPendingMimes(prev => prev.length < 3 ? [...prev, file.type] : prev);
     };
     reader.readAsDataURL(file);
     e.target.value = "";
@@ -738,8 +794,8 @@ function AIAssistantTab() {
     if (!file) return;
     const reader = new FileReader();
     reader.onload = ev => {
-      setPendingImage(ev.target?.result as string);
-      setPendingMime(imageItem.type);
+      setPendingImages(prev => prev.length < 3 ? [...prev, ev.target?.result as string] : prev);
+      setPendingMimes(prev => prev.length < 3 ? [...prev, imageItem.type] : prev);
     };
     reader.readAsDataURL(file);
   }
@@ -765,12 +821,17 @@ function AIAssistantTab() {
   }
 
   async function sendMessage(question: string, imageDataUrl?: string, imageMime?: string) {
-    if (!question.trim() && !imageDataUrl) return;
+    if (!question.trim() && !imageDataUrl && pendingImages.length === 0) return;
     if (isStreaming) return;
     setInput("");
-    const imgToSend = imageDataUrl ?? pendingImage ?? undefined;
-    const mimeToSend = imageMime ?? pendingMime;
-    setPendingImage(null);
+    // Merge any explicitly-passed image with queued pending images
+    const allImgs: { base64: string; mimeType: string }[] = [];
+    if (imageDataUrl) allImgs.push({ base64: imageDataUrl, mimeType: imageMime ?? "image/png" });
+    for (let i = 0; i < pendingImages.length; i++) {
+      allImgs.push({ base64: pendingImages[i], mimeType: pendingMimes[i] ?? "image/png" });
+    }
+    setPendingImages([]);
+    setPendingMimes([]);
     setIsStreaming(true);
 
     const { snippets, sources } = question.trim() ? findContext(question) : { snippets: [], sources: [] };
@@ -778,7 +839,7 @@ function AIAssistantTab() {
     const userMsg: ChatMsg = {
       id: crypto.randomUUID(), role: "user",
       content: question,
-      image: imgToSend,
+      images: allImgs.length > 0 ? allImgs.map(i => i.base64) : undefined,
     };
     const assistantId = crypto.randomUUID();
     const assistantMsg: ChatMsg = { id: assistantId, role: "assistant", content: "", sources, loading: true };
@@ -793,8 +854,7 @@ function AIAssistantTab() {
           question,
           context: snippets,
           backend: backend === "all" ? undefined : backend,
-          imageBase64: imgToSend ?? undefined,
-          imageMimeType: imgToSend ? mimeToSend : undefined,
+          images: allImgs.length > 0 ? allImgs : undefined,
         }),
       });
 
@@ -844,7 +904,7 @@ function AIAssistantTab() {
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(input); }
   }
 
-  const canSend = (input.trim().length > 0 || pendingImage !== null) && !isStreaming;
+  const canSend = (input.trim().length > 0 || pendingImages.length > 0) && !isStreaming;
 
   return (
     <div className="flex flex-col gap-4">
@@ -908,14 +968,19 @@ function AIAssistantTab() {
 
               {/* Bubble */}
               <div className={`flex flex-col gap-2 max-w-[85%] ${msg.role === "user" ? "items-end" : "items-start"}`}>
-                {/* Attached image (user messages) */}
-                {msg.image && (
-                  <img
-                    src={msg.image}
-                    alt="Attached screenshot"
-                    className="max-w-xs rounded-xl border border-white/10 shadow-lg object-contain"
-                    style={{ maxHeight: 280 }}
-                  />
+                {/* Attached images (user messages) */}
+                {msg.images && msg.images.length > 0 && (
+                  <div className={`flex flex-wrap gap-2 ${msg.role === "user" ? "justify-end" : ""}`}>
+                    {msg.images.map((src, idx) => (
+                      <img
+                        key={idx}
+                        src={src}
+                        alt={`Attached screenshot ${idx + 1}`}
+                        className="max-w-[200px] rounded-xl border border-white/10 shadow-lg object-contain"
+                        style={{ maxHeight: 200 }}
+                      />
+                    ))}
+                  </div>
                 )}
                 {/* Text bubble — skip if empty user message with only an image */}
                 {(msg.content || msg.role === "assistant") && (
@@ -932,15 +997,30 @@ function AIAssistantTab() {
                 </div>
                 )}
 
-                {/* Sources */}
-                {msg.role === "assistant" && !msg.loading && msg.sources && msg.sources.length > 0 && (
-                  <div className="flex flex-wrap gap-1 px-1">
-                    {[...new Map(msg.sources.map(s => [`${s.backend}-${s.section}`, s])).values()].slice(0, 4).map(s => (
-                      <span key={`${s.backend}-${s.section}`}
-                        className="text-[10px] text-white/25 bg-white/5 border border-white/8 px-2 py-0.5 rounded-full">
-                        {s.backend} · {s.section}
-                      </span>
-                    ))}
+                {/* Sources + copy button */}
+                {msg.role === "assistant" && !msg.loading && msg.content && (
+                  <div className="flex flex-wrap items-center gap-1 px-1">
+                    {msg.sources && msg.sources.length > 0 && (
+                      [...new Map(msg.sources.map(s => [`${s.backend}-${s.section}`, s])).values()].slice(0, 4).map(s => (
+                        <span key={`${s.backend}-${s.section}`}
+                          className="text-[10px] text-white/25 bg-white/5 border border-white/8 px-2 py-0.5 rounded-full">
+                          {s.backend} · {s.section}
+                        </span>
+                      ))
+                    )}
+                    <button
+                      onClick={() => {
+                        void navigator.clipboard.writeText(msg.content);
+                        setCopiedMsgId(msg.id);
+                        setTimeout(() => setCopiedMsgId(prev => prev === msg.id ? null : prev), 2000);
+                      }}
+                      title="Copy answer"
+                      className="ml-1 flex items-center gap-1 text-[10px] text-white/20 hover:text-white/50 bg-white/3 hover:bg-white/8 border border-white/5 px-2 py-0.5 rounded-full transition"
+                    >
+                      {copiedMsgId === msg.id
+                        ? <><Check className="w-3 h-3 text-emerald-400" /> Copied</>
+                        : <><Copy className="w-3 h-3" /> Copy</>}
+                    </button>
                   </div>
                 )}
               </div>
@@ -963,23 +1043,31 @@ function AIAssistantTab() {
 
         {/* Input */}
         <div className="border-t border-white/8 flex flex-col">
-          {/* Pending image thumbnail */}
-          {pendingImage && (
-            <div className="px-4 pt-3 flex items-start gap-2">
-              <div className="relative group">
-                <img
-                  src={pendingImage}
-                  alt="Pending attachment"
-                  className="h-20 w-auto max-w-[160px] rounded-xl border border-violet-500/30 object-cover shadow"
-                />
-                <button
-                  onClick={() => setPendingImage(null)}
-                  className="absolute -top-2 -right-2 w-5 h-5 rounded-full bg-red-500 hover:bg-red-400 border border-[#0d1b30] flex items-center justify-center transition shadow"
-                >
-                  <X className="w-2.5 h-2.5 text-white" />
-                </button>
-              </div>
-              <span className="text-[11px] text-violet-400/70 mt-1">Screenshot attached — add a question or send as-is</span>
+          {/* Pending images thumbnails */}
+          {pendingImages.length > 0 && (
+            <div className="px-4 pt-3 flex items-center gap-3 flex-wrap">
+              {pendingImages.map((src, idx) => (
+                <div key={idx} className="relative group">
+                  <img
+                    src={src}
+                    alt={`Pending attachment ${idx + 1}`}
+                    className="h-20 w-auto max-w-[160px] rounded-xl border border-violet-500/30 object-cover shadow"
+                  />
+                  <button
+                    onClick={() => {
+                      setPendingImages(prev => prev.filter((_, i) => i !== idx));
+                      setPendingMimes(prev => prev.filter((_, i) => i !== idx));
+                    }}
+                    className="absolute -top-2 -right-2 w-5 h-5 rounded-full bg-red-500 hover:bg-red-400 border border-[#0d1b30] flex items-center justify-center transition shadow"
+                  >
+                    <X className="w-2.5 h-2.5 text-white" />
+                  </button>
+                </div>
+              ))}
+              <span className="text-[11px] text-violet-400/70">
+                {pendingImages.length === 1 ? "Screenshot attached" : `${pendingImages.length} screenshots`} — add a question or send as-is
+                {pendingImages.length < 3 && <span className="text-white/20"> (+{3 - pendingImages.length} more ok)</span>}
+              </span>
             </div>
           )}
 
@@ -996,10 +1084,10 @@ function AIAssistantTab() {
             {/* Upload button */}
             <button
               onClick={() => fileInputRef.current?.click()}
-              disabled={isStreaming}
-              title="Attach a screenshot"
+              disabled={isStreaming || pendingImages.length >= 3}
+              title={pendingImages.length >= 3 ? "Max 3 images" : "Attach a screenshot"}
               className={`flex items-center justify-center w-10 h-10 rounded-xl border transition shrink-0 ${
-                pendingImage
+                pendingImages.length > 0
                   ? "bg-violet-600/20 border-violet-500/40 text-violet-300"
                   : "bg-white/5 border-white/10 text-white/25 hover:text-white/60 hover:bg-white/8"
               } disabled:opacity-30`}
@@ -1013,7 +1101,9 @@ function AIAssistantTab() {
               onChange={e => setInput(e.target.value)}
               onKeyDown={handleKey}
               onPaste={handlePaste}
-              placeholder={pendingImage ? "Add a question about this screenshot… (or just press send)" : "Ask about any enrollment rule, creditor, debt type, or calculation… (paste a screenshot with Ctrl+V)"}
+              placeholder={pendingImages.length > 0
+                ? `Add a question about ${pendingImages.length === 1 ? "this screenshot" : "these screenshots"}… (or just press send)`
+                : "Ask about any enrollment rule, creditor, debt type, or calculation… (paste a screenshot with Ctrl+V)"}
               rows={2}
               className="flex-1 bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white placeholder-white/20 resize-none focus:outline-none focus:border-violet-500/40 focus:ring-1 focus:ring-violet-500/15 transition leading-relaxed"
             />

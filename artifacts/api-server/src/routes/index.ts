@@ -7,6 +7,7 @@ import callSignalRouter from "./call-signal";
 import knowledgeAskRouter from "./knowledge-ask";
 import enrollmentVerificationsRouter from "./enrollment-verifications";
 import adminAnalyticsRouter from "./admin-analytics";
+import agentGoalsRouter from "./agent-goals";
 
 const router: IRouter = Router();
 
@@ -18,5 +19,6 @@ router.use(callSignalRouter);
 router.use(knowledgeAskRouter);
 router.use(enrollmentVerificationsRouter);
 router.use(adminAnalyticsRouter);
+router.use(agentGoalsRouter);
 
 export default router;

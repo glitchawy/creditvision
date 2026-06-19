@@ -10,6 +10,7 @@ import {
   counterCompetitionsTable,
   counterCompetitionAwardsTable,
   enrollmentVerificationsTable,
+  agentGoalsTable,
 } from "@workspace/db";
 import {
   todayKey, monthKey, final5DayCount, calcRmsBonus, calcKuberBonus,
@@ -48,6 +49,7 @@ router.get("/admin/analytics", async (req, res) => {
     awards,
     verifications,
     allLeads,
+    allGoals,
   ] = await Promise.all([
     db.select().from(counterUsersTable).orderBy(counterUsersTable.username),
     db.select().from(counterEnrollmentsTable)
@@ -75,9 +77,11 @@ router.get("/admin/analytics", async (req, res) => {
       .limit(1000),
     db.select().from(counterMonthlyLeadsTable)
       .where(eq(counterMonthlyLeadsTable.month, month)),
+    db.select().from(agentGoalsTable),
   ]);
 
-  const userMap = new Map(users.map(u => [u.id, u.username]));
+  const userMap  = new Map(users.map(u => [u.id, u.username]));
+  const goalsMap = new Map(allGoals.map(g => [g.userId, g]));
 
   const todayStatsByUser = new Map(
     allDailyStats.filter(s => s.date === today).map(s => [s.userId, s])
@@ -116,6 +120,7 @@ router.get("/admin/analytics", async (req, res) => {
     const kuberBonus = (plan === "Kuber" || plan === "Both") ? calcKuberBonus(kuberE.length, leadsAssigned, kuberF5, calls, talk) : null;
     const compBonusCents = compBonusMap.get(user.id) ?? 0;
 
+    const goals = goalsMap.get(user.id);
     return {
       id: user.id,
       username: user.username,
@@ -134,6 +139,11 @@ router.get("/admin/analytics", async (req, res) => {
       bonusEligible: (rmsBonus ?? kuberBonus)?.eligible ?? false,
       rmsBonus,
       kuberBonus,
+      goals: {
+        dailyCallTarget:    goals?.dailyCallTarget    ?? 100,
+        dailyTalkMinTarget: goals?.dailyTalkMinTarget ?? 150,
+        monthlyDealTarget:  goals?.monthlyDealTarget  ?? 5,
+      },
     };
   });
 

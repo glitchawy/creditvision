@@ -66,39 +66,48 @@ INSTRUCTIONS:
 - If context snippets are provided, prioritize them in your answer`;
 
 router.post("/knowledge/ask", async (req, res) => {
-  const { question, context, backend, imageBase64, imageMimeType } = req.body as {
+  const { question, context, backend, imageBase64, imageMimeType, images } = req.body as {
     question?: string;
     context?: string[];
     backend?: string;
     imageBase64?: string;
     imageMimeType?: string;
+    images?: { base64: string; mimeType: string }[];
   };
 
-  if (!question?.trim() && !imageBase64) {
+  // Collect all images from both legacy single-image and new multi-image fields
+  const allImages: { base64: string; mimeType: string }[] = [];
+  if (imageBase64) allImages.push({ base64: imageBase64, mimeType: imageMimeType ?? "image/png" });
+  if (images?.length) allImages.push(...images);
+
+  if (!question?.trim() && !allImages.length) {
     res.status(400).json({ error: "question or image is required" });
     return;
   }
 
   // Build text portion
-  let textContent = question?.trim() ? `Question: ${question.trim()}` : "Please analyze this screenshot and describe what you see. Identify any compliance issues or relevant information based on the enrollment guidelines.";
+  const imgCount = allImages.length;
+  let textContent = question?.trim()
+    ? `Question: ${question.trim()}`
+    : `Please analyze ${imgCount > 1 ? "these screenshots" : "this screenshot"} and describe what you see. Identify any compliance issues or relevant information based on the enrollment guidelines.`;
   if (backend) textContent += `\nBackend focus: ${backend}`;
   if (context?.length) {
     textContent += `\n\nRelevant guideline sections found:\n${context.map((c, i) => `${i + 1}. ${c}`).join("\n")}`;
   }
 
-  // Build user message content — vision if image provided, plain text otherwise
+  // Build user message content — vision if images provided, plain text otherwise
   type UserContent =
     | string
-    | { type: "text"; text: string }[]
     | ({ type: "text"; text: string } | { type: "image_url"; image_url: { url: string; detail: "high" } })[];
 
   let userContent: UserContent;
-  if (imageBase64) {
-    const mimeType = imageMimeType ?? "image/png";
-    const dataUrl = imageBase64.startsWith("data:") ? imageBase64 : `data:${mimeType};base64,${imageBase64}`;
+  if (allImages.length > 0) {
     userContent = [
       { type: "text" as const, text: textContent },
-      { type: "image_url" as const, image_url: { url: dataUrl, detail: "high" as const } },
+      ...allImages.map(img => {
+        const dataUrl = img.base64.startsWith("data:") ? img.base64 : `data:${img.mimeType};base64,${img.base64}`;
+        return { type: "image_url" as const, image_url: { url: dataUrl, detail: "high" as const } };
+      }),
     ];
   } else {
     userContent = textContent;

@@ -32,6 +32,9 @@ const SR: AnyT = typeof window !== "undefined"
 
 interface Track { id: string; name: string; url: string; type: string; }
 
+const SCRIPTS_STORAGE_KEY = "tts-saved-scripts";
+interface SavedScript { id: string; name: string; text: string; }
+
 /* ── Paste & Summarize — standalone section ─────────────────────── */
 function PasteSummarize() {
   const [text, setText]           = useState("");
@@ -40,6 +43,28 @@ function PasteSummarize() {
   const [error, setError]         = useState("");
   const [copied, setCopied]       = useState(false);
   const resultRef                 = useRef<HTMLDivElement>(null);
+  const [savedScripts, setSavedScripts] = useState<SavedScript[]>(() => {
+    try { return JSON.parse(localStorage.getItem(SCRIPTS_STORAGE_KEY) ?? "[]") as SavedScript[]; }
+    catch { return []; }
+  });
+  const [showScripts, setShowScripts] = useState(false);
+  const [saveName, setSaveName] = useState("");
+  const [showSaveForm, setShowSaveForm] = useState(false);
+
+  function saveScript() {
+    if (!text.trim() || !saveName.trim()) return;
+    const entry: SavedScript = { id: Date.now().toString(), name: saveName.trim(), text: text.trim() };
+    const updated = [entry, ...savedScripts].slice(0, 20);
+    setSavedScripts(updated);
+    localStorage.setItem(SCRIPTS_STORAGE_KEY, JSON.stringify(updated));
+    setSaveName(""); setShowSaveForm(false);
+  }
+
+  function deleteScript(id: string) {
+    const updated = savedScripts.filter(s => s.id !== id);
+    setSavedScripts(updated);
+    localStorage.setItem(SCRIPTS_STORAGE_KEY, JSON.stringify(updated));
+  }
 
   async function handleSummarize() {
     if (!text.trim()) return;
@@ -67,6 +92,30 @@ function PasteSummarize() {
         <ClipboardList className="w-4 h-4 text-amber-400" />
         <h2 className="text-sm font-bold uppercase tracking-widest text-white/40">Paste &amp; Summarize</h2>
       </div>
+      {/* Saved scripts dropdown */}
+      {savedScripts.length > 0 && (
+        <div className="flex flex-col gap-1">
+          <button onClick={() => setShowScripts(s => !s)}
+            className="flex items-center gap-1.5 self-start text-xs font-bold text-white/30 hover:text-white/60 transition">
+            <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showScripts ? "rotate-180" : ""}`} />
+            {savedScripts.length} saved script{savedScripts.length !== 1 ? "s" : ""}
+          </button>
+          {showScripts && (
+            <div className="flex flex-col gap-1 pl-1">
+              {savedScripts.map(s => (
+                <div key={s.id} className="flex items-center gap-2 bg-[#0d1b30] border border-white/6 hover:border-white/12 rounded-xl px-3 py-2 group">
+                  <button onClick={() => { setText(s.text); setShowScripts(false); }}
+                    className="flex-1 text-left text-sm text-white/60 hover:text-white/90 truncate transition">{s.name}</button>
+                  <button onClick={() => deleteScript(s.id)} className="text-white/15 hover:text-red-400/70 transition p-0.5 opacity-0 group-hover:opacity-100">
+                    <Trash2 className="w-3 h-3" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="bg-[#0d1b30] border border-white/8 rounded-2xl overflow-hidden flex flex-col">
         <textarea
           value={text}
@@ -75,6 +124,17 @@ function PasteSummarize() {
           rows={6}
           className="w-full bg-transparent p-5 text-sm text-white/80 placeholder-white/20 resize-none focus:outline-none leading-relaxed"
         />
+        {showSaveForm && (
+          <div className="flex items-center gap-2 px-5 py-3 border-t border-white/8 bg-white/3">
+            <input autoFocus value={saveName} onChange={e => setSaveName(e.target.value)}
+              onKeyDown={e => { if (e.key === "Enter") saveScript(); if (e.key === "Escape") setShowSaveForm(false); }}
+              placeholder="Script name…"
+              className="flex-1 bg-white/5 border border-white/12 rounded-lg px-3 py-1.5 text-white/70 text-xs placeholder-white/25 focus:outline-none focus:border-amber-500/40 transition" />
+            <button onClick={saveScript} disabled={!saveName.trim()}
+              className="text-xs font-bold text-amber-400 hover:text-amber-300 disabled:opacity-30 px-2 transition">Save</button>
+            <button onClick={() => setShowSaveForm(false)} className="text-white/20 hover:text-white/50 text-xs transition">✕</button>
+          </div>
+        )}
         <div className="flex items-center gap-3 px-5 py-4 border-t border-white/8">
           <button
             onClick={handleSummarize}
@@ -84,8 +144,14 @@ function PasteSummarize() {
             {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <ClipboardList className="w-4 h-4" />}
             {loading ? "Summarizing…" : "Summarize"}
           </button>
+          {text.trim() && !loading && !showSaveForm && (
+            <button onClick={() => setShowSaveForm(true)}
+              className="flex items-center gap-1.5 text-xs font-semibold text-white/30 hover:text-amber-300/70 transition px-2 py-2 rounded-lg hover:bg-white/5">
+              + Save script
+            </button>
+          )}
           {text && !loading && (
-            <button onClick={() => { setText(""); setResult(""); setError(""); }}
+            <button onClick={() => { setText(""); setResult(""); setError(""); setShowSaveForm(false); }}
               className="flex items-center gap-1.5 text-xs font-semibold text-white/25 hover:text-red-400/70 transition px-2 py-2 rounded-lg hover:bg-white/5">
               <Trash2 className="w-3.5 h-3.5" /> Clear
             </button>
@@ -326,6 +392,7 @@ export default function SpeechTools() {
   const [vol, setVol]         = useState(1);
   const [muted, setMuted]     = useState(false);
   const [drag, setDrag]       = useState(false);
+  const [speed, setSpeed]     = useState(1);
   const audioEl = useRef<HTMLAudioElement | null>(null);
   const videoEl = useRef<HTMLVideoElement | null>(null);
   const fileIn  = useRef<HTMLInputElement>(null);
@@ -371,6 +438,12 @@ export default function SpeechTools() {
     el.onplay = () => setPlaying(true); el.onpause = () => setPlaying(false);
   }
   function seek(v: number) { const el = isVid ? videoEl.current : audioEl.current; if (!el) return; el.currentTime = v; setCurTime(v); }
+
+  // Apply playback speed to active media element
+  useEffect(() => {
+    if (audioEl.current) audioEl.current.playbackRate = speed;
+    if (videoEl.current) videoEl.current.playbackRate = speed;
+  }, [speed]);
 
   return (
     <div className="min-h-screen bg-[#070e1a] text-white">
@@ -699,6 +772,13 @@ while True:
                 <div className="flex-1" />
                 <button onClick={() => setMuted(m => !m)} className="text-white/40 hover:text-white transition">{muted||vol===0 ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}</button>
                 <input type="range" min={0} max={1} step={0.02} value={muted?0:vol} onChange={e => { setVol(parseFloat(e.target.value)); setMuted(false); }} className="w-24 accent-violet-500 h-1.5 rounded-full" />
+                <div className="flex items-center gap-1.5 border-l border-white/8 pl-3">
+                  <span className="text-white/25 text-[11px]">Speed</span>
+                  <select value={speed} onChange={e => setSpeed(parseFloat(e.target.value))}
+                    className="bg-white/5 border border-white/10 rounded-lg px-1.5 py-1 text-white/60 text-[11px] focus:outline-none focus:border-violet-500/30 transition">
+                    {[0.5, 0.75, 1, 1.25, 1.5, 2].map(s => <option key={s} value={s}>{s}x</option>)}
+                  </select>
+                </div>
               </div>
             </div>
           )}

@@ -340,6 +340,16 @@ router.delete("/counter/enrollments/:id", async (req, res) => {
   res.status(204).end();
 });
 
+router.patch("/counter/enrollments/:id/notes", async (req, res) => {
+  const { notes } = req.body as { notes?: string };
+  const [row] = await db.update(counterEnrollmentsTable)
+    .set({ notes: notes ?? "" })
+    .where(eq(counterEnrollmentsTable.id, req.params.id))
+    .returning();
+  if (!row) { res.status(404).json({ error: "Not found" }); return; }
+  res.json(row);
+});
+
 /* ─── Leaderboard ────────────────────────────────────────────── */
 /* ─── Update username / password ─────────────────────────────── */
 router.patch("/counter/users/:id", async (req, res) => {

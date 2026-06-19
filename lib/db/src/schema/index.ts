@@ -4,3 +4,4 @@ export * from "./counterEnrollments";
 export * from "./counterMonthlyLeads";
 export * from "./counterCompetitions";
 export * from "./enrollmentVerifications";
+export * from "./agentGoals";

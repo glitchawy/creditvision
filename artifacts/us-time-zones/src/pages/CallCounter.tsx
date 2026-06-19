@@ -1,9 +1,9 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import {
   Phone, Plus, Clock, Target, Trash2, TrendingUp,
   LogIn, UserPlus, LogOut, History, ChevronDown, ChevronUp, ChevronLeft, ChevronRight,
   DollarSign, Trophy, CheckCircle, XCircle, AlertCircle, ListChecks, Settings, X,
-  Award, Pencil, Shield, Calendar,
+  Award, Pencil, Shield, Calendar, MessageSquare, Flame,
 } from "lucide-react";
 
 /* ─── Constants ─────────────────────────────────────────────── */
@@ -19,7 +19,7 @@ interface TodayStats { callCount: number; talkSeconds: number; }
 interface DayRecord  { date: string; callCount: number; talkSeconds: number; }
 interface Enrollment {
   id: string; userId: string; enrolledAmountCents: number; month: string; enrolledAt: string;
-  planAssigned: "RMS" | "Kuber";
+  planAssigned: "RMS" | "Kuber"; notes?: string | null;
 }
 interface RmsBonus {
   enrolledDollarBonus: number; perDealBonus: number; dealCountBonus: number;
@@ -170,6 +170,14 @@ async function apiGet(path: string) {
 }
 async function apiDelete(path: string) {
   await fetch(`/api${path}`, { method: "DELETE" });
+}
+async function apiPatch(path: string, body: object) {
+  const r = await fetch(`/api${path}`, {
+    method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.error ?? "Request failed");
+  return data;
 }
 async function apiAdminPost(path: string, body: object, secret: string) {
   const r = await fetch(`/api${path}`, {
@@ -1237,6 +1245,8 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
   const [hours, setHours] = useState("0"), [minutes, setMinutes] = useState("0"), [seconds, setSeconds] = useState("0");
   const [shake, setShake] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
+  const [noteText, setNoteText] = useState("");
   const [confirmResetCalls, setConfirmResetCalls] = useState(false);
   const [confirmResetTalk, setConfirmResetTalk] = useState(false);
   const [leadsInput, setLeadsInput] = useState("");
@@ -1260,6 +1270,7 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
   const [adminError, setAdminError] = useState("");
   const syncTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const todayRef  = useRef<TodayStats>({ callCount: 0, talkSeconds: 0 });
+  const prevCallCountRef = useRef(0);
 
   const isKuber    = session.plan === "Kuber" || session.plan === "Both";
   const isPastMonth = selectedMonth !== currentMonth();
@@ -1271,6 +1282,14 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
   const loadCompetitions = useCallback(() => {
     apiGet(`/counter/competitions?month=${selectedMonth}`).then(setCompetitions).catch(() => {});
   }, [selectedMonth]);
+
+  async function saveNote(id: string) {
+    try {
+      await apiPatch(`/counter/enrollments/${id}/notes`, { notes: noteText });
+      setEditingNoteId(null);
+      loadEnrollments();
+    } catch { /* */ }
+  }
 
   async function handleAdminUnlock() {
     if (!adminInput.trim()) return;
@@ -1317,6 +1336,39 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
   }, [session.id, loadEnrollments, loadCompetitions]);
 
   useEffect(() => { todayRef.current = today; }, [today]);
+
+  // Streak: consecutive past days where both targets were met
+  const streak = useMemo(() => {
+    const sorted = [...history].sort((a, b) => b.date.localeCompare(a.date));
+    let count = 0;
+    for (const day of sorted) {
+      if (day.callCount >= TARGET_CALLS && day.talkSeconds >= TARGET_SECONDS) count++;
+      else break;
+    }
+    return count;
+  }, [history]);
+
+  // Chime when daily call goal is first hit
+  useEffect(() => {
+    const prev = prevCallCountRef.current;
+    prevCallCountRef.current = today.callCount;
+    if (prev > 0 && prev < TARGET_CALLS && today.callCount >= TARGET_CALLS) {
+      try {
+        const ctx = new AudioContext();
+        ([0, 0.15, 0.3] as const).forEach((delay, i) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.connect(gain); gain.connect(ctx.destination);
+          osc.type = "sine";
+          osc.frequency.value = [523, 659, 784][i];
+          gain.gain.setValueAtTime(0.25, ctx.currentTime + delay);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + delay + 0.6);
+          osc.start(ctx.currentTime + delay);
+          osc.stop(ctx.currentTime + delay + 0.6);
+        });
+      } catch { /* no-op */ }
+    }
+  }, [today.callCount]);
 
   useEffect(() => {
     const handle = () => {
@@ -1457,6 +1509,13 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
             </p>
           </div>
           <div className="flex items-center gap-2">
+            {/* Streak badge */}
+            {streak > 0 && (
+              <div className="flex items-center gap-1.5 bg-orange-500/10 border border-orange-500/25 px-3 py-1.5 rounded-xl">
+                <Flame className="w-3.5 h-3.5 text-orange-400" />
+                <span className="text-xs font-bold text-orange-300">{streak} day streak</span>
+              </div>
+            )}
             {/* Month switcher */}
             <div className="flex items-center gap-1 bg-[#0d1b30] border border-white/10 rounded-xl px-1 py-1">
               <button onClick={() => setSelectedMonth(prevMonth(selectedMonth))}
@@ -1841,25 +1900,53 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
           {enrollSummary && enrollSummary.enrollments.length > 0 && (
             <div className="flex flex-col gap-1.5">
               {enrollSummary.enrollments.map((en, i) => (
-                <div key={en.id} className="flex items-center justify-between bg-[#0a1628] border border-white/5 rounded-xl px-4 py-2.5">
-                  <div className="flex items-center gap-3">
-                    <span className="text-white/20 text-xs w-4 text-right">{i + 1}</span>
-                    <DollarSign className="w-3.5 h-3.5 text-emerald-500/60" />
-                    <span className="text-white/70 font-semibold text-sm">{fmtMoney(en.enrolledAmountCents)}</span>
-                    {session.plan === "Both" && (
-                      <span className={`text-[9px] font-extrabold uppercase tracking-widest px-1.5 py-0.5 rounded-full ${
-                        en.planAssigned === "Kuber" ? "bg-violet-500/15 text-violet-300" : "bg-sky-500/15 text-sky-300"
-                      }`}>{en.planAssigned}</span>
-                    )}
+                <div key={en.id} className="flex flex-col bg-[#0a1628] border border-white/5 rounded-xl px-4 py-2.5 gap-1.5">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                      <span className="text-white/20 text-xs w-4 text-right">{i + 1}</span>
+                      <DollarSign className="w-3.5 h-3.5 text-emerald-500/60" />
+                      <span className="text-white/70 font-semibold text-sm">{fmtMoney(en.enrolledAmountCents)}</span>
+                      {session.plan === "Both" && (
+                        <span className={`text-[9px] font-extrabold uppercase tracking-widest px-1.5 py-0.5 rounded-full ${
+                          en.planAssigned === "Kuber" ? "bg-violet-500/15 text-violet-300" : "bg-sky-500/15 text-sky-300"
+                        }`}>{en.planAssigned}</span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span className="text-white/25 text-xs">
+                        {new Date(en.enrolledAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+                      </span>
+                      {!isPastMonth && editingNoteId !== en.id && (
+                        <button onClick={() => { setEditingNoteId(en.id); setNoteText(en.notes ?? ""); }}
+                          className="text-white/15 hover:text-sky-400 transition p-1 rounded" title="Add/edit note">
+                          <MessageSquare className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      <button onClick={() => removeEnrollment(en.id)} className="text-white/15 hover:text-red-400 transition p-1 rounded">
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-4">
-                    <span className="text-white/25 text-xs">
-                      {new Date(en.enrolledAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
-                    </span>
-                    <button onClick={() => removeEnrollment(en.id)} className="text-white/15 hover:text-red-400 transition p-1 rounded">
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
+                  {/* Note display */}
+                  {editingNoteId === en.id ? (
+                    <div className="flex gap-2 pl-7">
+                      <input
+                        autoFocus
+                        value={noteText}
+                        onChange={e => setNoteText(e.target.value)}
+                        onKeyDown={e => { if (e.key === "Enter") saveNote(en.id); if (e.key === "Escape") setEditingNoteId(null); }}
+                        placeholder="Add a note…"
+                        className="flex-1 bg-white/5 border border-white/15 rounded-lg px-3 py-1.5 text-white/70 text-xs placeholder-white/20 focus:outline-none focus:border-sky-500/40 transition"
+                      />
+                      <button onClick={() => saveNote(en.id)} className="text-sky-400 hover:text-sky-300 text-xs font-bold px-2 transition">Save</button>
+                      <button onClick={() => setEditingNoteId(null)} className="text-white/20 hover:text-white/50 text-xs transition">✕</button>
+                    </div>
+                  ) : en.notes ? (
+                    <div className="pl-7 text-xs text-white/35 italic flex items-center gap-1">
+                      <MessageSquare className="w-3 h-3 text-white/20 shrink-0" />
+                      {en.notes}
+                    </div>
+                  ) : null}
                 </div>
               ))}
             </div>
