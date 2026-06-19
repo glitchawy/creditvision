@@ -12,6 +12,7 @@ import {
   counterMonthlyLeadsTable,
   counterCompetitionsTable,
   counterCompetitionAwardsTable,
+  agentGoalsTable,
 } from "@workspace/db";
 
 const scryptAsync = promisify(scrypt);
@@ -564,6 +565,16 @@ router.delete("/counter/competitions/awards/:awardId", async (req, res) => {
   await db.delete(counterCompetitionAwardsTable)
     .where(eq(counterCompetitionAwardsTable.id, req.params.awardId));
   res.json({ ok: true });
+});
+
+/* ── Agent goals — agent self-service read ────────────────────── */
+router.get("/counter/users/:id/goals", async (req, res) => {
+  const [goals] = await db
+    .select()
+    .from(agentGoalsTable)
+    .where(eq(agentGoalsTable.userId, req.params.id))
+    .limit(1);
+  res.json(goals ?? { dailyCallTarget: 100, dailyTalkMinTarget: 150, monthlyDealTarget: 5 });
 });
 
 export default router;

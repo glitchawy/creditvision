@@ -1,0 +1,1 @@
+- [Express TS early returns](express-ts-early-returns.md) — `return res.status(X).json(...)` causes TS7030 in Express 5; use `{ res.status(X).json(...); return; }` instead.

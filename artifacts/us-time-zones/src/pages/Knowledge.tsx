@@ -4,6 +4,7 @@ import {
   CheckCircle2, XCircle, AlertCircle, RotateCcw, ArrowRight,
   ArrowLeft, Info, X, MessageCircle, Send, Bot, Loader2, Sparkles,
   History, RefreshCw, User, Users, ChevronRight, ImagePlus, Copy, Check,
+  Zap,
 } from "lucide-react";
 import {
   backends, buildSearchIndex,
@@ -1389,19 +1390,153 @@ function HistoryTab() {
 }
 
 /* ══════════════════════════════════════════════════════════════════
+   OBJECTION HANDLER TAB
+══════════════════════════════════════════════════════════════════ */
+const QUICK_OBJECTIONS = [
+  "I can't afford the fees",
+  "I need to think about it",
+  "I need to talk to my spouse",
+  "I'm not interested",
+  "I'm already working with someone else",
+  "I'm worried this will hurt my credit",
+  "How do I know this isn't a scam?",
+  "I don't have time right now",
+];
+
+function ObjectionTab() {
+  const [input, setInput] = useState("");
+  const [context, setContext] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [response, setResponse] = useState<{ response: string; hint: string | null } | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [error, setError] = useState("");
+
+  async function handleSubmit(statement: string) {
+    if (!statement.trim()) return;
+    setLoading(true); setError(""); setResponse(null);
+    try {
+      const r = await fetch("/api/objection-handle", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ customerStatement: statement.trim(), context: context.trim() || undefined }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error ?? "Failed");
+      setResponse(d as { response: string; hint: string | null });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Request failed");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function copyResponse() {
+    if (!response?.response) return;
+    navigator.clipboard.writeText(response.response).then(() => {
+      setCopied(true); setTimeout(() => setCopied(false), 2000);
+    });
+  }
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-1">
+        <div className="flex items-center gap-2">
+          <Zap className="w-4 h-4 text-yellow-400" />
+          <span className="text-sm font-bold text-white">AI Objection Handler</span>
+        </div>
+        <p className="text-white/35 text-xs">Type what the customer said, or tap a common objection below. Get an instant script response.</p>
+      </div>
+
+      {/* Quick-select objections */}
+      <div className="flex flex-col gap-2">
+        <span className="text-[10px] font-bold uppercase tracking-widest text-white/30">Quick select</span>
+        <div className="flex flex-wrap gap-2">
+          {QUICK_OBJECTIONS.map(obj => (
+            <button key={obj} onClick={() => { setInput(obj); setResponse(null); }}
+              className={`text-xs px-3 py-1.5 rounded-xl border transition ${
+                input === obj
+                  ? "bg-yellow-500/15 border-yellow-500/40 text-yellow-300"
+                  : "bg-white/4 border-white/10 text-white/55 hover:text-white hover:border-white/25"
+              }`}>
+              {obj}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Custom input */}
+      <div className="flex flex-col gap-2">
+        <label className="text-[10px] font-bold uppercase tracking-widest text-white/30">Customer said…</label>
+        <textarea
+          value={input}
+          onChange={e => setInput(e.target.value)}
+          rows={2}
+          placeholder="e.g. 'I need to think about it' or paste what they said verbatim"
+          className="bg-[#0f1f38] border border-white/15 rounded-xl px-4 py-3 text-white text-sm placeholder-white/20 focus:outline-none focus:border-yellow-500/60 resize-none transition"
+        />
+      </div>
+
+      {/* Optional context */}
+      <div className="flex flex-col gap-2">
+        <label className="text-[10px] font-bold uppercase tracking-widest text-white/30">Context (optional)</label>
+        <input
+          value={context}
+          onChange={e => setContext(e.target.value)}
+          placeholder="e.g. $35k in credit card debt, has stable income"
+          className="bg-[#0f1f38] border border-white/15 rounded-xl px-4 py-2.5 text-white text-sm placeholder-white/20 focus:outline-none focus:border-yellow-500/60 transition"
+        />
+      </div>
+
+      <button
+        onClick={() => handleSubmit(input)}
+        disabled={loading || !input.trim()}
+        className="flex items-center justify-center gap-2 bg-yellow-600 hover:bg-yellow-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold py-3 rounded-xl transition"
+      >
+        {loading ? <><Loader2 className="w-4 h-4 animate-spin" /> Generating…</> : <><Zap className="w-4 h-4" /> Get Script Response</>}
+      </button>
+
+      {error && <div className="text-red-400 text-sm bg-red-500/10 border border-red-500/20 rounded-xl px-4 py-3">{error}</div>}
+
+      {response && (
+        <div className="flex flex-col gap-3 bg-yellow-500/6 border border-yellow-500/20 rounded-2xl p-5">
+          {response.hint && (
+            <div className="text-[11px] text-yellow-400/70 bg-yellow-500/8 border border-yellow-500/15 rounded-lg px-3 py-2 italic">
+              💡 {response.hint}
+            </div>
+          )}
+          <div className="flex items-start justify-between gap-3">
+            <div className="text-sm text-white/85 leading-relaxed flex-1">{response.response}</div>
+            <button onClick={copyResponse} className="shrink-0 p-1.5 rounded-lg text-white/30 hover:text-white/70 hover:bg-white/8 transition">
+              {copied ? <Check className="w-3.5 h-3.5 text-green-400" /> : <Copy className="w-3.5 h-3.5" />}
+            </button>
+          </div>
+          <div className="flex gap-2 pt-1">
+            <button onClick={() => handleSubmit(input)}
+              className="text-xs text-yellow-400/70 hover:text-yellow-300 flex items-center gap-1 transition">
+              <RefreshCw className="w-3 h-3" /> Try again
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ══════════════════════════════════════════════════════════════════
    MAIN PAGE
 ══════════════════════════════════════════════════════════════════ */
-type Tab = "knowledge" | "search" | "verify" | "ai" | "history";
+type Tab = "knowledge" | "search" | "verify" | "ai" | "history" | "objection";
 
 export default function Knowledge() {
   const [tab, setTab] = useState<Tab>("knowledge");
 
   const tabs: { id: Tab; label: string; icon: typeof BookOpen; shortLabel: string }[] = [
-    { id: "knowledge", label: "Book of Knowledge", icon: BookOpen,       shortLabel: "Docs"     },
-    { id: "search",    label: "Search",             icon: Search,         shortLabel: "Search"   },
-    { id: "verify",    label: "Verify Enrollment",  icon: ClipboardCheck, shortLabel: "Verify"   },
-    { id: "ai",        label: "AI Assistant",        icon: MessageCircle,  shortLabel: "AI"       },
-    { id: "history",   label: "History",             icon: History,        shortLabel: "History"  },
+    { id: "knowledge", label: "Book of Knowledge", icon: BookOpen,       shortLabel: "Docs"      },
+    { id: "search",    label: "Search",             icon: Search,         shortLabel: "Search"    },
+    { id: "verify",    label: "Verify Enrollment",  icon: ClipboardCheck, shortLabel: "Verify"    },
+    { id: "ai",        label: "AI Assistant",        icon: MessageCircle,  shortLabel: "AI"        },
+    { id: "objection", label: "Objection Handler",  icon: Zap,            shortLabel: "Objections"},
+    { id: "history",   label: "History",             icon: History,        shortLabel: "History"   },
   ];
 
   return (
@@ -1443,6 +1578,7 @@ export default function Knowledge() {
         {tab === "search"    && <SearchTab />}
         {tab === "verify"    && <VerifyTab />}
         {tab === "ai"        && <AIAssistantTab />}
+        {tab === "objection" && <ObjectionTab />}
         {tab === "history"   && <HistoryTab />}
 
       </div>

@@ -8,6 +8,8 @@ import knowledgeAskRouter from "./knowledge-ask";
 import enrollmentVerificationsRouter from "./enrollment-verifications";
 import adminAnalyticsRouter from "./admin-analytics";
 import agentGoalsRouter from "./agent-goals";
+import announcementsRouter from "./announcements";
+import objectionHandlerRouter from "./objection-handler";
 
 const router: IRouter = Router();
 
@@ -20,5 +22,7 @@ router.use(knowledgeAskRouter);
 router.use(enrollmentVerificationsRouter);
 router.use(adminAnalyticsRouter);
 router.use(agentGoalsRouter);
+router.use(announcementsRouter);
+router.use(objectionHandlerRouter);
 
 export default router;

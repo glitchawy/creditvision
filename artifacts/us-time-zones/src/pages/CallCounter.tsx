@@ -3,7 +3,7 @@ import {
   Phone, Plus, Clock, Target, Trash2, TrendingUp,
   LogIn, UserPlus, LogOut, History, ChevronDown, ChevronUp, ChevronLeft, ChevronRight,
   DollarSign, Trophy, CheckCircle, XCircle, AlertCircle, ListChecks, Settings, X,
-  Award, Pencil, Shield, Calendar, MessageSquare, Flame,
+  Award, Pencil, Shield, Calendar, MessageSquare, Flame, FileText, BarChart3, Megaphone,
 } from "lucide-react";
 
 /* ─── Constants ─────────────────────────────────────────────── */
@@ -1271,6 +1271,13 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
   const syncTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const todayRef  = useRef<TodayStats>({ callCount: 0, talkSeconds: 0 });
   const prevCallCountRef = useRef(0);
+  const celebratedRef = useRef(new Set<string>());
+
+  const [celebrationMsg, setCelebrationMsg] = useState<string | null>(null);
+  const [shiftReportOpen, setShiftReportOpen] = useState(false);
+  const [agentGoals, setAgentGoals] = useState<{ dailyCallTarget: number; dailyTalkMinTarget: number } | null>(null);
+  const [announcementMsg, setAnnouncementMsg] = useState("");
+  const [announcementPosting, setAnnouncementPosting] = useState(false);
 
   const isKuber    = session.plan === "Kuber" || session.plan === "Both";
   const isPastMonth = selectedMonth !== currentMonth();
@@ -1336,6 +1343,44 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
   }, [session.id, loadEnrollments, loadCompetitions]);
 
   useEffect(() => { todayRef.current = today; }, [today]);
+
+  // Load agent's personal goals
+  useEffect(() => {
+    fetch(`/api/counter/users/${session.id}/goals`)
+      .then(r => r.ok ? r.json() : null)
+      .then(d => d && setAgentGoals({ dailyCallTarget: d.dailyCallTarget ?? 100, dailyTalkMinTarget: d.dailyTalkMinTarget ?? 150 }))
+      .catch(() => {});
+  }, [session.id]);
+
+  // Milestone celebrations (50% calls, 100% calls, 100% talk)
+  useEffect(() => {
+    const milestones: Array<{ key: string; test: boolean; msg: string }> = [
+      { key: "calls50", test: today.callCount >= TARGET_CALLS * 0.5 && today.callCount < TARGET_CALLS, msg: "🎉 Halfway there — 50 calls logged!" },
+      { key: "calls100", test: today.callCount >= TARGET_CALLS, msg: "🏆 100 calls hit! Daily goal smashed!" },
+      { key: "talk100", test: today.talkSeconds >= TARGET_SECONDS, msg: "🎙️ 2h 30m talk time complete!" },
+    ];
+    for (const m of milestones) {
+      if (m.test && !celebratedRef.current.has(m.key)) {
+        celebratedRef.current.add(m.key);
+        setCelebrationMsg(m.msg);
+        // Play multi-tone chime
+        try {
+          const ctx = new AudioContext();
+          const notes = m.key === "calls100" ? [523, 659, 784, 1047] : [659, 784];
+          notes.forEach((freq, i) => {
+            const osc = ctx.createOscillator(); const gain = ctx.createGain();
+            osc.connect(gain); gain.connect(ctx.destination);
+            osc.type = "sine"; osc.frequency.value = freq;
+            const t = ctx.currentTime + i * 0.18;
+            gain.gain.setValueAtTime(0.2, t);
+            gain.gain.exponentialRampToValueAtTime(0.001, t + 0.5);
+            osc.start(t); osc.stop(t + 0.5);
+          });
+        } catch { /* no-op */ }
+        setTimeout(() => setCelebrationMsg(null), 4000);
+      }
+    }
+  }, [today.callCount, today.talkSeconds]);
 
   // Streak: consecutive past days where both targets were met
   const streak = useMemo(() => {
@@ -1487,6 +1532,27 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
   const talkColor = today.talkSeconds >= TARGET_SECONDS ? "#22c55e" : talkPct >= 0.8 ? "#f59e0b" : "#a78bfa";
   const remaining = Math.max(0, TARGET_SECONDS - today.talkSeconds);
 
+  const paceProjection = useMemo(() => {
+    if (today.callCount <= 0 || isPastMonth) return null;
+    const now = new Date();
+    const startOfDay = new Date(now); startOfDay.setHours(8, 0, 0, 0);
+    const elapsedHours = Math.max(0.25, (Date.now() - startOfDay.getTime()) / 3_600_000);
+    const callsPerHour = today.callCount / elapsedHours;
+    if (callsPerHour < 0.5) return null;
+    const remainingCalls = Math.max(0, TARGET_CALLS - today.callCount);
+    if (remainingCalls === 0) return { met: true, callsPerHour: Math.round(callsPerHour), finishTime: null };
+    const msToFinish = (remainingCalls / callsPerHour) * 3_600_000;
+    const finishTime = new Date(Date.now() + msToFinish);
+    const endOfDay = new Date(now); endOfDay.setHours(17, 0, 0, 0);
+    const onPace = finishTime <= endOfDay;
+    return { met: false, callsPerHour: Math.round(callsPerHour), finishTime, onPace };
+  }, [today.callCount, isPastMonth]);
+
+  const trendData = useMemo(() => {
+    const sorted = [...history].sort((a, b) => a.date.localeCompare(b.date)).slice(-7);
+    return sorted;
+  }, [history]);
+
   return (
     <div className="min-h-screen bg-[#070e1a] text-white px-4 pb-16 pt-6">
       <div className="max-w-6xl mx-auto flex flex-col gap-6">
@@ -1543,6 +1609,11 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
             <button onClick={() => { setEditOpen(true); setEditError(""); setEditNewUser(""); setEditNewPass(""); setEditCurPass(""); }}
               className="flex items-center gap-1.5 text-xs text-white/30 hover:text-white/70 transition px-3 py-2 rounded-lg hover:bg-white/8">
               <Settings className="w-3.5 h-3.5" />
+            </button>
+            <button onClick={() => setShiftReportOpen(true)}
+              title="End-of-shift report"
+              className="flex items-center gap-1.5 text-xs text-white/30 hover:text-sky-400 transition px-3 py-2 rounded-lg hover:bg-white/8">
+              <FileText className="w-3.5 h-3.5" />
             </button>
             <button onClick={onLogout} className="flex items-center gap-1.5 text-xs text-white/30 hover:text-white/70 transition px-3 py-2 rounded-lg hover:bg-white/8">
               <LogOut className="w-3.5 h-3.5" /> Sign out
@@ -1693,6 +1764,19 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
                 ? <span className="text-green-400 text-sm font-bold">🎉 Target reached!</span>
                 : <span className="text-white/35 text-xs">{TARGET_CALLS - today.callCount} calls to go</span>}
             </div>
+            {/* Pace projector */}
+            {paceProjection && !isPastMonth && (
+              <div className={`text-[11px] font-semibold text-center leading-tight ${
+                paceProjection.met ? "text-green-400/55"
+                : paceProjection.onPace ? "text-sky-400/55"
+                : "text-amber-400/70"}`}>
+                {paceProjection.met
+                  ? `✓ ${paceProjection.callsPerHour}/hr pace today`
+                  : paceProjection.finishTime
+                    ? `${paceProjection.callsPerHour}/hr · goal ~${paceProjection.finishTime.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}${!paceProjection.onPace ? " ⚠️" : ""}`
+                    : null}
+              </div>
+            )}
             {!isPastMonth && (
             <>
             <button onClick={() => updateCalls(1)}
@@ -1760,6 +1844,44 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
             )}
           </div>
         </div>
+
+        {/* ── Trend Chart ────────────────────────────────────────── */}
+        {trendData.length >= 2 && (
+          <section className="bg-[#0d1b30] border border-white/8 rounded-2xl p-5 flex flex-col gap-3">
+            <div className="flex items-center justify-between">
+              <div className="text-xs font-bold text-white/40 uppercase tracking-widest flex items-center gap-2">
+                <BarChart3 className="w-3.5 h-3.5 text-sky-400/60" /> 7-Day Trend
+              </div>
+              <div className="flex items-center gap-3 text-[10px] text-white/30">
+                <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-sm bg-emerald-500/50 inline-block" /> Goal met</span>
+                <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-sm bg-sky-500/30 inline-block" /> Partial</span>
+              </div>
+            </div>
+            <div className="flex items-end gap-1 h-16 pt-1">
+              {trendData.map((day) => {
+                const pct = Math.min(1, day.callCount / TARGET_CALLS);
+                const met = day.callCount >= TARGET_CALLS;
+                const dayNum = day.date.slice(-2).replace(/^0/, "");
+                return (
+                  <div key={day.date} className="flex-1 flex flex-col items-center gap-1 group" title={`${day.date}: ${day.callCount} calls, ${Math.round(day.talkSeconds / 60)}m talk`}>
+                    <div className="w-full flex flex-col justify-end" style={{ height: "48px" }}>
+                      <div
+                        className={`w-full rounded-t-sm transition-all ${met ? "bg-emerald-500/55" : "bg-sky-500/30"}`}
+                        style={{ height: `${Math.max(3, pct * 48)}px` }}
+                      />
+                    </div>
+                    <span className="text-[9px] text-white/25 group-hover:text-white/50 transition">{dayNum}</span>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="flex items-center gap-4 text-[11px] text-white/30">
+              <span>Calls past 7 days: <span className="text-white/60 font-semibold">{trendData.reduce((s, d) => s + d.callCount, 0)}</span></span>
+              <span>Avg/day: <span className="text-white/60 font-semibold">{Math.round(trendData.reduce((s, d) => s + d.callCount, 0) / trendData.length)}</span></span>
+              <span>Goals met: <span className="text-emerald-400/70 font-semibold">{trendData.filter(d => d.callCount >= TARGET_CALLS).length}/{trendData.length}</span></span>
+            </div>
+          </section>
+        )}
 
         {/* ── Section 2: Log talk time ──────────────────────────── */}
         {!isPastMonth && (
@@ -2024,12 +2146,122 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
         </div>{/* end main column */}
 
         {/* ── Sticky goal sidebar ───────────────────────────────── */}
-        <div className="sticky top-20">
+        <div className="sticky top-20 flex flex-col gap-4">
           <GoalPanel today={today} enrollSummary={enrollSummary} session={session} />
+
+          {/* Agent's personal goals (if set by admin) */}
+          {agentGoals && (agentGoals.dailyCallTarget !== TARGET_CALLS || agentGoals.dailyTalkMinTarget !== 150) && (
+            <div className="bg-[#0d1b30] border border-sky-500/15 rounded-2xl p-4 flex flex-col gap-2">
+              <div className="text-[10px] font-bold uppercase tracking-widest text-sky-400/50 flex items-center gap-1.5">
+                <Target className="w-3 h-3" /> Personal Targets
+              </div>
+              <div className="flex flex-col gap-1 text-xs">
+                <div className="flex justify-between">
+                  <span className="text-white/40">Calls / day</span>
+                  <span className={`font-bold ${today.callCount >= agentGoals.dailyCallTarget ? "text-emerald-400" : "text-white/70"}`}>
+                    {today.callCount} / {agentGoals.dailyCallTarget}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-white/40">Talk / day</span>
+                  <span className={`font-bold ${Math.round(today.talkSeconds / 60) >= agentGoals.dailyTalkMinTarget ? "text-emerald-400" : "text-white/70"}`}>
+                    {Math.round(today.talkSeconds / 60)}m / {agentGoals.dailyTalkMinTarget}m
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
 
         </div>{/* end two-column grid */}
       </div>
+
+      {/* ── Milestone celebration toast ──────────────────────────── */}
+      {celebrationMsg && (
+        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 bg-[#0d2a0d] border border-emerald-500/40 text-emerald-200 px-6 py-4 rounded-2xl shadow-2xl shadow-emerald-900/30 animate-bounce pointer-events-none">
+          <span className="text-xl">{celebrationMsg.slice(0, 2)}</span>
+          <span className="font-bold text-sm">{celebrationMsg.slice(3)}</span>
+        </div>
+      )}
+
+      {/* ── End-of-Shift Report modal ────────────────────────────── */}
+      {shiftReportOpen && (() => {
+        const callsMet = today.callCount >= TARGET_CALLS;
+        const talkMet = today.talkSeconds >= TARGET_SECONDS;
+        const deals = enrollSummary?.dealCount ?? 0;
+        const debt = enrollSummary ? `$${(enrollSummary.totalDebtCents / 100).toLocaleString()}` : "—";
+        const reportText = [
+          `📋 End-of-Shift Report — ${new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}`,
+          `Agent: @${session.username} (${session.plan})`,
+          "",
+          `Calls made: ${today.callCount} / ${TARGET_CALLS} ${callsMet ? "✓" : "✗"}`,
+          `Talk time:  ${fmtDuration(today.talkSeconds)} / 2h 30m ${talkMet ? "✓" : "✗"}`,
+          `Deals:      ${deals}`,
+          `Debt enrolled: ${debt}`,
+          streak > 0 ? `Streak:     ${streak} day${streak !== 1 ? "s" : ""}` : "",
+          "",
+          callsMet && talkMet ? "🏆 Both daily targets hit!" : !callsMet && !talkMet ? "⚠️ Targets not reached today." : "✅ Partial — one target met.",
+        ].filter(Boolean).join("\n");
+        return (
+          <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={() => setShiftReportOpen(false)}>
+            <div className="bg-[#0a1628] border border-white/12 rounded-2xl p-6 max-w-md w-full flex flex-col gap-4 shadow-2xl" onClick={e => e.stopPropagation()}>
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <FileText className="w-4 h-4 text-sky-400" />
+                  <span className="font-bold text-white">End-of-Shift Report</span>
+                </div>
+                <button onClick={() => setShiftReportOpen(false)} className="text-white/30 hover:text-white/70 transition"><X className="w-4 h-4" /></button>
+              </div>
+              <pre className="text-sm text-white/70 bg-[#0f1f38] border border-white/8 rounded-xl p-4 font-mono leading-relaxed whitespace-pre-wrap select-all">{reportText}</pre>
+              <div className="flex gap-2">
+                <button onClick={() => { navigator.clipboard.writeText(reportText); }} className="flex-1 bg-sky-600 hover:bg-sky-500 text-white font-bold py-2.5 rounded-xl text-sm transition flex items-center justify-center gap-2">
+                  <MessageSquare className="w-3.5 h-3.5" /> Copy Report
+                </button>
+                <button onClick={() => setShiftReportOpen(false)} className="px-4 text-white/40 hover:text-white/70 transition text-sm">Close</button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* ── Admin: Post Announcement ─────────────────────────────── */}
+      {adminUnlocked && !isPastMonth && (
+        <div className="fixed bottom-20 left-6 z-40 flex flex-col gap-2 max-w-xs w-full">
+          <div className="bg-[#0a1628] border border-amber-500/20 rounded-2xl p-4 flex flex-col gap-3 shadow-xl">
+            <div className="flex items-center gap-2">
+              <Megaphone className="w-3.5 h-3.5 text-amber-400" />
+              <span className="text-xs font-bold text-amber-300/80 uppercase tracking-widest">Broadcast</span>
+            </div>
+            <div className="flex gap-2">
+              <input
+                value={announcementMsg}
+                onChange={e => setAnnouncementMsg(e.target.value)}
+                placeholder="Message for all agents…"
+                maxLength={200}
+                className="flex-1 bg-[#0f1f38] border border-white/15 rounded-lg px-3 py-2 text-white text-xs placeholder-white/20 focus:outline-none focus:border-amber-500/50 transition"
+              />
+              <button
+                disabled={announcementPosting || !announcementMsg.trim()}
+                onClick={async () => {
+                  if (!announcementMsg.trim()) return;
+                  setAnnouncementPosting(true);
+                  try {
+                    await fetch("/api/counter/admin/announcements", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json", "x-admin-secret": adminSecret },
+                      body: JSON.stringify({ message: announcementMsg.trim() }),
+                    });
+                    setAnnouncementMsg("");
+                  } catch { /* */ }
+                  finally { setAnnouncementPosting(false); }
+                }}
+                className="bg-amber-600 hover:bg-amber-500 disabled:opacity-40 text-white font-bold px-3 py-2 rounded-lg text-xs transition whitespace-nowrap">
+                {announcementPosting ? "…" : "Post"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
