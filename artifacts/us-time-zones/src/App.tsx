@@ -4,6 +4,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useState, useEffect } from "react";
 import NotFound from "@/pages/not-found";
+import PortalHome from "@/pages/PortalHome";
 import Home from "@/pages/Home";
 import CallQueue from "@/pages/CallQueue";
 import CallCounter from "@/pages/CallCounter";
@@ -13,10 +14,29 @@ import Knowledge from "@/pages/Knowledge";
 import Admin from "@/pages/Admin";
 import {
   Clock, PhoneCall, BarChart2, Trophy, Mic2, BookOpen, Shield,
-  BookMarked, X, ChevronRight,
+  BookMarked, X, ChevronRight, LayoutGrid, LogOut, User,
 } from "lucide-react";
 
 const queryClient = new QueryClient();
+
+/* ── Session ─────────────────────────────────────────────────── */
+interface Session { id: string; username: string; plan?: string; }
+
+function useSession() {
+  const [session, setSession] = useState<Session | null>(null);
+  useEffect(() => {
+    function load() {
+      try {
+        const raw = localStorage.getItem("counter-session-v1");
+        setSession(raw ? (JSON.parse(raw) as Session) : null);
+      } catch { setSession(null); }
+    }
+    load();
+    window.addEventListener("storage", load);
+    return () => window.removeEventListener("storage", load);
+  }, []);
+  return session;
+}
 
 /* ── Announcement Banner ─────────────────────────────────────── */
 interface Announcement { id: string; message: string; postedAt: string; }
@@ -148,36 +168,101 @@ function QuickRefPanel() {
 }
 
 /* ── Navigation ──────────────────────────────────────────────── */
-function TabNav() {
+function TopBar() {
   const [location, navigate] = useLocation();
+  const session = useSession();
+
   const tabs = [
-    { path: "/",            label: "Time Zones",     icon: Clock },
-    { path: "/queue",       label: "Call Queue",     icon: PhoneCall },
-    { path: "/counter",     label: "Call Counter",   icon: BarChart2 },
-    { path: "/leaderboard", label: "Leaderboard",    icon: Trophy },
-    { path: "/tts",         label: "Text to Speech", icon: Mic2 },
-    { path: "/knowledge",   label: "Knowledge",      icon: BookOpen },
+    { path: "/time-zones", label: "Time Zones",     icon: Clock },
+    { path: "/queue",      label: "Call Queue",     icon: PhoneCall },
+    { path: "/counter",    label: "Call Counter",   icon: BarChart2 },
+    { path: "/leaderboard",label: "Leaderboard",    icon: Trophy },
+    { path: "/tts",        label: "Text to Speech", icon: Mic2 },
+    { path: "/knowledge",  label: "Knowledge",      icon: BookOpen },
   ];
+
+  const isPortal = location === "/";
+
+  function signOut() {
+    localStorage.removeItem("counter-session-v1");
+    window.dispatchEvent(new Event("storage"));
+    navigate("/");
+  }
+
   return (
     <div className="sticky top-0 z-50 bg-[#070e1a]/95 backdrop-blur border-b border-white/8">
       <div className="max-w-7xl mx-auto px-4 flex items-center gap-1 py-2">
-        {tabs.map(({ path, label, icon: Icon }) => {
-          const active = path === "/" ? location === "/" : location.startsWith(path);
-          return (
-            <button key={path} onClick={() => navigate(path)}
-              className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold transition
-                ${active ? "bg-sky-600 text-white shadow-lg shadow-sky-900/40" : "text-white/50 hover:text-white hover:bg-white/8"}`}>
-              <Icon className="w-4 h-4" />
-              {label}
-            </button>
-          );
-        })}
-        <button onClick={() => navigate("/admin")}
-          title="Admin Analytics"
-          className={`ml-auto flex items-center justify-center w-9 h-9 rounded-xl transition
-            ${location.startsWith("/admin") ? "bg-sky-600 text-white" : "text-white/20 hover:text-white/60 hover:bg-white/8"}`}>
-          <Shield className="w-4 h-4" />
+
+        {/* Portal home button */}
+        <button
+          onClick={() => navigate("/")}
+          title="Portal Home"
+          className={`flex items-center justify-center w-9 h-9 rounded-xl transition shrink-0 mr-1
+            ${isPortal ? "bg-sky-600 text-white" : "text-white/30 hover:text-white/70 hover:bg-white/8"}`}
+        >
+          <LayoutGrid className="w-4 h-4" />
         </button>
+
+        {/* Divider */}
+        <div className="w-px h-5 bg-white/10 mr-1 shrink-0" />
+
+        {/* Page tabs */}
+        <div className="flex items-center gap-1 flex-1 overflow-x-auto scrollbar-none min-w-0">
+          {tabs.map(({ path, label, icon: Icon }) => {
+            const active = location.startsWith(path);
+            return (
+              <button key={path} onClick={() => navigate(path)}
+                className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition whitespace-nowrap shrink-0
+                  ${active ? "bg-sky-600 text-white shadow-lg shadow-sky-900/40" : "text-white/50 hover:text-white hover:bg-white/8"}`}>
+                <Icon className="w-4 h-4" />
+                <span className="hidden md:block">{label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Account info */}
+        <div className="flex items-center gap-2 shrink-0 ml-2">
+          {session ? (
+            <>
+              {session.plan && (
+                <span className="hidden sm:block text-[10px] font-bold uppercase tracking-widest text-amber-400/70 border border-amber-500/20 bg-amber-500/8 rounded-full px-2.5 py-1">
+                  {session.plan}
+                </span>
+              )}
+              <div className="flex items-center gap-2 bg-white/5 border border-white/8 rounded-xl px-3 py-1.5">
+                <div className="w-6 h-6 rounded-full bg-sky-600/60 flex items-center justify-center shrink-0">
+                  <span className="text-[10px] font-bold text-white uppercase">
+                    {session.username.charAt(0)}
+                  </span>
+                </div>
+                <span className="text-xs font-semibold text-white/70 hidden sm:block max-w-[100px] truncate">
+                  {session.username}
+                </span>
+                <button onClick={signOut} title="Sign out" className="text-white/25 hover:text-white/60 transition ml-1">
+                  <LogOut className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </>
+          ) : (
+            <button
+              onClick={() => navigate("/counter")}
+              className="flex items-center gap-1.5 text-xs font-semibold text-white/40 hover:text-white/70 bg-white/5 border border-white/8 hover:border-white/15 rounded-xl px-3 py-1.5 transition"
+            >
+              <User className="w-3.5 h-3.5" />
+              <span className="hidden sm:block">Sign In</span>
+            </button>
+          )}
+
+          {/* Admin */}
+          <button onClick={() => navigate("/admin")}
+            title="Admin Analytics"
+            className={`flex items-center justify-center w-9 h-9 rounded-xl transition
+              ${location.startsWith("/admin") ? "bg-sky-600 text-white" : "text-white/20 hover:text-white/60 hover:bg-white/8"}`}>
+            <Shield className="w-4 h-4" />
+          </button>
+        </div>
+
       </div>
     </div>
   );
@@ -186,10 +271,11 @@ function TabNav() {
 function Router() {
   return (
     <>
-      <TabNav />
+      <TopBar />
       <AnnouncementBanner />
       <Switch>
-        <Route path="/" component={Home} />
+        <Route path="/" component={PortalHome} />
+        <Route path="/time-zones" component={Home} />
         <Route path="/queue" component={CallQueue} />
         <Route path="/counter" component={CallCounter} />
         <Route path="/leaderboard" component={Leaderboard} />
