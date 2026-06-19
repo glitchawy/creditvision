@@ -1,11 +1,13 @@
 import { useLocation } from "wouter";
 import {
   Clock, PhoneCall, BarChart2, Trophy, Mic2, BookOpen,
-  ArrowRight, Users, Zap, Star,
+  ArrowRight, Users, Zap, Star, CalendarClock, GraduationCap, BarChart3,
+  Megaphone, X,
 } from "lucide-react";
 import { useState, useEffect } from "react";
 
 interface Session { id: string; username: string; plan?: string; }
+interface Announcement { id: string; message: string; postedAt: string; }
 
 const APPS = [
   {
@@ -62,12 +64,73 @@ const APPS = [
     iconColor: "text-teal-400",
     badge: "AI",
   },
+  {
+    path: "/callbacks",
+    label: "Callback Scheduler",
+    description: "Schedule timezone-aware callbacks and get alerted when they're due.",
+    icon: CalendarClock,
+    color: "from-violet-600/30 to-indigo-800/10 border-indigo-500/25",
+    iconColor: "text-indigo-400",
+    badge: null,
+  },
+  {
+    path: "/trainer",
+    label: "Agent Trainer",
+    description: "Interactive quizzes covering Level Debt, A&S rules, no-fly creditors, and compliance.",
+    icon: GraduationCap,
+    color: "from-amber-600/30 to-yellow-800/10 border-yellow-500/25",
+    iconColor: "text-yellow-400",
+    badge: "Quiz",
+  },
+  {
+    path: "/manager",
+    label: "Manager Dashboard",
+    description: "Deep analytics: agent performance, enrollment trends, call volume, and bonus tracking.",
+    icon: BarChart3,
+    color: "from-sky-600/30 to-cyan-800/10 border-cyan-500/25",
+    iconColor: "text-cyan-400",
+    badge: "Admin",
+  },
 ];
+
+function BroadcastBoard({ dismissed, onDismiss }: { dismissed: Set<string>; onDismiss: (id: string) => void }) {
+  const [items, setItems] = useState<Announcement[]>([]);
+  useEffect(() => {
+    fetch("/api/counter/announcements")
+      .then(r => r.ok ? r.json() : [])
+      .then((d: unknown) => setItems(Array.isArray(d) ? (d as Announcement[]) : []))
+      .catch(() => {});
+  }, []);
+  const visible = items.filter(a => !dismissed.has(a.id));
+  if (!visible.length) return null;
+  return (
+    <div className="mb-8">
+      <div className="flex items-center gap-2 mb-3">
+        <Megaphone className="w-4 h-4 text-amber-400" />
+        <h2 className="text-xs font-bold uppercase tracking-widest text-amber-400/70">Team Broadcasts</h2>
+      </div>
+      <div className="flex flex-col gap-2">
+        {visible.map(a => (
+          <div key={a.id} className="flex items-start gap-3 bg-amber-500/8 border border-amber-500/20 rounded-xl px-4 py-3.5">
+            <p className="text-amber-200/80 text-sm flex-1 leading-relaxed">{a.message}</p>
+            <button onClick={() => onDismiss(a.id)} className="text-amber-400/40 hover:text-amber-300 transition shrink-0 mt-0.5">
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 export default function PortalHome() {
   const [, navigate] = useLocation();
   const [session, setSession] = useState<Session | null>(null);
   const [time, setTime] = useState(new Date());
+  const [dismissed, setDismissed] = useState<Set<string>>(() => {
+    try { return new Set(JSON.parse(sessionStorage.getItem("dismissed-ann") ?? "[]")); }
+    catch { return new Set(); }
+  });
 
   useEffect(() => {
     try {
@@ -81,6 +144,12 @@ export default function PortalHome() {
     return () => clearInterval(t);
   }, []);
 
+  function dismissAnn(id: string) {
+    const next = new Set(dismissed); next.add(id);
+    setDismissed(next);
+    sessionStorage.setItem("dismissed-ann", JSON.stringify([...next]));
+  }
+
   const greeting = (() => {
     const h = time.getHours();
     if (h < 12) return "Good morning";
@@ -92,12 +161,10 @@ export default function PortalHome() {
     <div className="min-h-screen bg-[#070e1a]">
       {/* Hero header */}
       <div className="relative border-b border-white/6 bg-gradient-to-br from-[#0d1b30] via-[#070e1a] to-[#070e1a] overflow-hidden">
-        {/* Background glow */}
         <div className="pointer-events-none absolute inset-0">
           <div className="absolute -top-24 -left-24 w-96 h-96 bg-sky-500/8 rounded-full blur-3xl" />
           <div className="absolute top-0 right-0 w-72 h-72 bg-violet-500/6 rounded-full blur-3xl" />
         </div>
-
         <div className="relative max-w-6xl mx-auto px-6 py-10">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <div>
@@ -115,8 +182,6 @@ export default function PortalHome() {
                   : "Sign in via Call Counter to unlock personalized tracking."}
               </p>
             </div>
-
-            {/* Quick stats row */}
             <div className="flex items-center gap-3 shrink-0">
               <div className="flex items-center gap-1.5 bg-white/5 border border-white/8 rounded-xl px-4 py-2.5">
                 <Users className="w-4 h-4 text-sky-400" />
@@ -133,8 +198,11 @@ export default function PortalHome() {
         </div>
       </div>
 
-      {/* App tiles grid */}
       <div className="max-w-6xl mx-auto px-6 py-10">
+        {/* Broadcast board */}
+        <BroadcastBoard dismissed={dismissed} onDismiss={dismissAnn} />
+
+        {/* App tiles */}
         <div className="flex items-center justify-between mb-6">
           <h2 className="text-xs font-bold uppercase tracking-widest text-white/30">Your Tools</h2>
           {session?.plan && (
@@ -156,7 +224,7 @@ export default function PortalHome() {
                   {badge}
                 </span>
               )}
-              <div className={`w-12 h-12 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center mb-4 transition-transform duration-200 group-hover:scale-110`}>
+              <div className="w-12 h-12 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center mb-4 transition-transform duration-200 group-hover:scale-110">
                 <Icon className={`w-6 h-6 ${iconColor}`} />
               </div>
               <h3 className="text-base font-bold text-white mb-1.5">{label}</h3>

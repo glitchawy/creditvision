@@ -10,6 +10,7 @@ import adminAnalyticsRouter from "./admin-analytics";
 import agentGoalsRouter from "./agent-goals";
 import announcementsRouter from "./announcements";
 import objectionHandlerRouter from "./objection-handler";
+import callbacksRouter from "./callbacks";
 
 const router: IRouter = Router();
 
@@ -24,5 +25,6 @@ router.use(adminAnalyticsRouter);
 router.use(agentGoalsRouter);
 router.use(announcementsRouter);
 router.use(objectionHandlerRouter);
+router.use(callbacksRouter);
 
 export default router;

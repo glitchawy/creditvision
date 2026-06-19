@@ -6,3 +6,4 @@ export * from "./counterCompetitions";
 export * from "./enrollmentVerifications";
 export * from "./agentGoals";
 export * from "./announcements";
+export * from "./callbacks";
