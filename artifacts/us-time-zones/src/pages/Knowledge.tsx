@@ -729,6 +729,21 @@ function AIAssistantTab() {
     e.target.value = "";
   }
 
+  function handlePaste(e: React.ClipboardEvent<HTMLTextAreaElement>) {
+    const items = Array.from(e.clipboardData.items);
+    const imageItem = items.find(item => item.type.startsWith("image/"));
+    if (!imageItem) return;
+    e.preventDefault();
+    const file = imageItem.getAsFile();
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = ev => {
+      setPendingImage(ev.target?.result as string);
+      setPendingMime(imageItem.type);
+    };
+    reader.readAsDataURL(file);
+  }
+
   function findContext(question: string): { snippets: string[]; sources: { backend: string; section: string }[] } {
     const q = question.toLowerCase();
     const words = q.split(/\s+/).filter(w => w.length > 3);
@@ -997,7 +1012,8 @@ function AIAssistantTab() {
               value={input}
               onChange={e => setInput(e.target.value)}
               onKeyDown={handleKey}
-              placeholder={pendingImage ? "Add a question about this screenshot… (or just press send)" : "Ask about any enrollment rule, creditor, debt type, or calculation…"}
+              onPaste={handlePaste}
+              placeholder={pendingImage ? "Add a question about this screenshot… (or just press send)" : "Ask about any enrollment rule, creditor, debt type, or calculation… (paste a screenshot with Ctrl+V)"}
               rows={2}
               className="flex-1 bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-sm text-white placeholder-white/20 resize-none focus:outline-none focus:border-violet-500/40 focus:ring-1 focus:ring-violet-500/15 transition leading-relaxed"
             />
