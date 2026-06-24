@@ -17,28 +17,162 @@ import Trainer from "@/pages/Trainer";
 import {
   Shield, BookMarked, X, ChevronRight, LogOut, User,
   Bot, Send, Loader2, Clock, BarChart2, Trophy, BookOpen, Home, DollarSign,
-  Search, ClipboardCheck, MessageCircle, Zap, History,
+  Search, ClipboardCheck, MessageCircle, Zap, History, Lock, Eye, EyeOff,
 } from "lucide-react";
 
 const queryClient = new QueryClient();
 
 /* ── Session ─────────────────────────────────────────────────── */
-interface Session { id: string; username: string; plan?: string; }
+const SESSION_KEY = "counter-session-v1";
+interface Session { id: string; username: string; plan?: string; token?: string; }
+
+function loadValidSession(): Session | null {
+  try {
+    const raw = localStorage.getItem(SESSION_KEY);
+    if (!raw) return null;
+    const s = JSON.parse(raw) as Session;
+    if (!s.token) { localStorage.removeItem(SESSION_KEY); return null; }
+    return s;
+  } catch { return null; }
+}
 
 function useSession() {
-  const [session, setSession] = useState<Session | null>(null);
+  const [session, setSession] = useState<Session | null>(loadValidSession);
   useEffect(() => {
-    function load() {
-      try {
-        const raw = localStorage.getItem("counter-session-v1");
-        setSession(raw ? (JSON.parse(raw) as Session) : null);
-      } catch { setSession(null); }
-    }
-    load();
+    function load() { setSession(loadValidSession()); }
     window.addEventListener("storage", load);
     return () => window.removeEventListener("storage", load);
   }, []);
   return session;
+}
+
+/* ── Global Login Screen ─────────────────────────────────────── */
+function LoginScreen({ onAuth }: { onAuth: (s: Session) => void }) {
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPw, setShowPw] = useState(false);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!username.trim() || !password.trim()) return;
+    setLoading(true);
+    setError("");
+    try {
+      const r = await fetch("/api/counter/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: username.trim(), password }),
+      });
+      const data = await r.json() as { error?: string; id?: string; username?: string; plan?: string; token?: string };
+      if (!r.ok) { setError(data.error ?? "Invalid credentials."); return; }
+      const session: Session = { id: data.id!, username: data.username!, plan: data.plan, token: data.token };
+      localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+      window.dispatchEvent(new Event("storage"));
+      onAuth(session);
+    } catch { setError("Connection error. Please try again."); }
+    finally { setLoading(false); }
+  }
+
+  return (
+    <div className="min-h-screen bg-[#040b18] flex flex-col items-center justify-center px-4">
+      {/* Confidential banner */}
+      <div className="w-full max-w-md mb-6 flex items-start gap-3 bg-amber-500/8 border border-amber-500/20 rounded-xl px-4 py-3">
+        <Lock className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+        <div>
+          <p className="text-amber-300 text-xs font-bold uppercase tracking-widest mb-0.5">Confidential</p>
+          <p className="text-amber-200/65 text-xs leading-relaxed">
+            This portal contains confidential business information. Access is restricted to authorized personnel only.
+            Unauthorized access or sharing of this data is strictly prohibited.
+          </p>
+        </div>
+      </div>
+
+      {/* Card */}
+      <div className="w-full max-w-md bg-[#070f1f] border border-white/8 rounded-2xl shadow-2xl overflow-hidden">
+        {/* Header */}
+        <div className="px-8 pt-8 pb-6 border-b border-white/6">
+          <div className="flex items-center gap-3 mb-1">
+            <div className="w-9 h-9 rounded-xl bg-sky-600/20 border border-sky-500/20 flex items-center justify-center">
+              <Home className="w-4 h-4 text-sky-400" />
+            </div>
+            <span className="text-lg font-bold text-white">Agent Portal</span>
+          </div>
+          <p className="text-white/35 text-sm mt-2">Sign in to access your workspace</p>
+        </div>
+
+        {/* Form */}
+        <form onSubmit={handleSubmit} className="px-8 py-7 flex flex-col gap-4">
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[11px] font-bold uppercase tracking-widest text-white/35">Username</label>
+            <input
+              type="text"
+              autoComplete="username"
+              autoFocus
+              value={username}
+              onChange={e => setUsername(e.target.value)}
+              placeholder="your username"
+              className="w-full bg-white/5 border border-white/10 focus:border-sky-500/50 rounded-xl px-4 py-3 text-sm text-white placeholder-white/20 focus:outline-none transition"
+            />
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[11px] font-bold uppercase tracking-widest text-white/35">Password</label>
+            <div className="relative">
+              <input
+                type={showPw ? "text" : "password"}
+                autoComplete="current-password"
+                value={password}
+                onChange={e => setPassword(e.target.value)}
+                placeholder="••••••••"
+                className="w-full bg-white/5 border border-white/10 focus:border-sky-500/50 rounded-xl px-4 py-3 pr-10 text-sm text-white placeholder-white/20 focus:outline-none transition"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPw(v => !v)}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-white/25 hover:text-white/60 transition"
+              >
+                {showPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+          </div>
+
+          {error && (
+            <p className="text-rose-400 text-xs bg-rose-500/8 border border-rose-500/20 rounded-lg px-3 py-2">{error}</p>
+          )}
+
+          <button
+            type="submit"
+            disabled={loading || !username.trim() || !password.trim()}
+            className="mt-1 w-full bg-sky-600 hover:bg-sky-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold text-sm rounded-xl px-4 py-3 transition flex items-center justify-center gap-2"
+          >
+            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Lock className="w-4 h-4" />}
+            {loading ? "Signing in…" : "Sign In"}
+          </button>
+        </form>
+      </div>
+
+      {/* Footer */}
+      <p className="mt-6 text-white/15 text-xs text-center">
+        &copy; {new Date().getFullYear()} Agent Portal · Confidential &amp; Proprietary
+      </p>
+    </div>
+  );
+}
+
+/* ── Global Auth Gate ────────────────────────────────────────── */
+function GlobalAuthGate({ children }: { children: React.ReactNode }) {
+  const [session, setSession] = useState<Session | null>(loadValidSession);
+
+  useEffect(() => {
+    function sync() { setSession(loadValidSession()); }
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
+  }, []);
+
+  if (!session) return <LoginScreen onAuth={setSession} />;
+  return <>{children}</>;
 }
 
 /* ── Announcement Banner ─────────────────────────────────────── */
@@ -106,9 +240,10 @@ function AIChatPanel() {
     setMsgs(m => [...m, { role: "assistant", text: "" }]);
 
     try {
+      const token = (() => { try { return (JSON.parse(localStorage.getItem(SESSION_KEY) ?? "{}") as { token?: string }).token; } catch { return undefined; } })();
       const resp = await fetch("/api/knowledge/ask", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify({ question: q }),
       });
       const reader = resp.body?.getReader();
@@ -445,6 +580,12 @@ function TopBar() {
           {/* Right section */}
           <div className="flex items-center gap-1.5 shrink-0">
 
+            {/* Confidential badge */}
+            <span className="hidden lg:flex items-center gap-1 text-[9px] font-black uppercase tracking-widest text-amber-400/60 border border-amber-500/15 bg-amber-500/5 rounded-full px-2 py-0.5 select-none">
+              <Lock className="w-2.5 h-2.5" />
+              Confidential
+            </span>
+
             {/* Admin icon */}
             <button
               onClick={() => navigate("/admin")}
@@ -564,9 +705,11 @@ function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
-        <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
-          <Router />
-        </WouterRouter>
+        <GlobalAuthGate>
+          <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
+            <Router />
+          </WouterRouter>
+        </GlobalAuthGate>
         <Toaster />
       </TooltipProvider>
     </QueryClientProvider>
