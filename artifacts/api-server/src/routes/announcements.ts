@@ -1,9 +1,18 @@
 import { Router } from "express";
+import type { Request, Response } from "express";
 import { eq, desc } from "drizzle-orm";
 import { db, announcementsTable } from "@workspace/db";
 import { logger } from "../lib/logger.js";
 
 const router = Router();
+
+function requireAdmin(req: Request, res: Response): boolean {
+  const secret = process.env["ADMIN_PASSWORD"] || process.env["SESSION_SECRET"];
+  if (!secret || req.headers["x-admin-secret"] !== secret) {
+    res.status(403).json({ error: "Forbidden" }); return false;
+  }
+  return true;
+}
 
 router.get("/counter/announcements", async (_req, res) => {
   try {
@@ -20,9 +29,7 @@ router.get("/counter/announcements", async (_req, res) => {
 });
 
 router.post("/counter/admin/announcements", async (req, res) => {
-  if (req.headers["x-admin-secret"] !== process.env.ADMIN_PASSWORD) {
-    res.status(403).json({ error: "Unauthorized" }); return;
-  }
+  if (!requireAdmin(req, res)) return;
   const { message } = req.body as { message?: string };
   if (!message?.trim()) { res.status(400).json({ error: "message required" }); return; }
   try {
@@ -35,9 +42,7 @@ router.post("/counter/admin/announcements", async (req, res) => {
 });
 
 router.delete("/counter/admin/announcements/:id", async (req, res) => {
-  if (req.headers["x-admin-secret"] !== process.env.ADMIN_PASSWORD) {
-    res.status(403).json({ error: "Unauthorized" }); return;
-  }
+  if (!requireAdmin(req, res)) return;
   try {
     await db.update(announcementsTable).set({ isActive: false }).where(eq(announcementsTable.id, req.params.id));
     res.json({ ok: true });

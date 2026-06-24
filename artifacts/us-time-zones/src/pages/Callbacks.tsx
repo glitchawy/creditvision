@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { Phone, Plus, Check, X, Clock, AlertCircle, Trash2, CalendarClock } from "lucide-react";
 
-interface Session { id: string; username: string; plan?: string; }
+interface Session { id: string; username: string; plan?: string; token?: string; }
 interface Callback {
   id: string; agentId: string; clientName: string; phone: string;
   timezone: string; scheduledAt: string; note: string; status: string; createdAt: string;
@@ -81,12 +81,16 @@ export default function Callbacks() {
     void load();
   }, [session]);
 
+  function bearerHeader(): Record<string, string> {
+    return session?.token ? { Authorization: `Bearer ${session.token}` } : {};
+  }
+
   async function load() {
     if (!session) return;
     setLoading(true);
     try {
       const r = await fetch("/api/counter/callbacks", {
-        headers: { "x-agent-id": session.id },
+        headers: bearerHeader(),
       });
       if (r.ok) setCallbacks(await r.json() as Callback[]);
     } finally {
@@ -101,7 +105,7 @@ export default function Callbacks() {
     try {
       const r = await fetch("/api/counter/callbacks", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "x-agent-id": session.id },
+        headers: { "Content-Type": "application/json", ...bearerHeader() },
         body: JSON.stringify({ clientName, phone, timezone, scheduledAt, note }),
       });
       if (r.ok) {
@@ -117,7 +121,7 @@ export default function Callbacks() {
     if (!session) return;
     await fetch(`/api/counter/callbacks/${id}`, {
       method: "PATCH",
-      headers: { "Content-Type": "application/json", "x-agent-id": session.id },
+      headers: { "Content-Type": "application/json", ...bearerHeader() },
       body: JSON.stringify({ status }),
     });
     setCallbacks(c => c.map(cb => cb.id === id ? { ...cb, status } : cb));
@@ -127,7 +131,7 @@ export default function Callbacks() {
     if (!session) return;
     await fetch(`/api/counter/callbacks/${id}`, {
       method: "DELETE",
-      headers: { "x-agent-id": session.id },
+      headers: bearerHeader(),
     });
     setCallbacks(c => c.filter(cb => cb.id !== id));
   }

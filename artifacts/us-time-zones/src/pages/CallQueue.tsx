@@ -35,8 +35,19 @@ interface QueueDetail {
 }
 
 /* ─── API helpers ────────────────────────────────────────────── */
+function getQueueToken(): string | null {
+  try {
+    const s = JSON.parse(localStorage.getItem("counter-session-v1") ?? "{}") as { token?: string };
+    return s?.token ?? null;
+  } catch { return null; }
+}
+function queueAuthHeader(): Record<string, string> {
+  const token = getQueueToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
 async function fetchQueues(): Promise<QueueSummary[]> {
-  const r = await fetch("/api/queues");
+  const r = await fetch("/api/queues", { headers: queueAuthHeader() });
   if (!r.ok) throw new Error("Failed to fetch queues");
   return r.json();
 }
@@ -44,7 +55,7 @@ async function fetchQueues(): Promise<QueueSummary[]> {
 async function createQueue(name: string): Promise<QueueSummary> {
   const r = await fetch("/api/queues", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...queueAuthHeader() },
     body: JSON.stringify({ name }),
   });
   if (!r.ok) throw new Error("Failed to create queue");
@@ -52,11 +63,11 @@ async function createQueue(name: string): Promise<QueueSummary> {
 }
 
 async function deleteQueue(id: string): Promise<void> {
-  await fetch(`/api/queues/${id}`, { method: "DELETE" });
+  await fetch(`/api/queues/${id}`, { method: "DELETE", headers: queueAuthHeader() });
 }
 
 async function fetchQueueDetail(id: string): Promise<QueueDetail> {
-  const r = await fetch(`/api/queues/${id}`);
+  const r = await fetch(`/api/queues/${id}`, { headers: queueAuthHeader() });
   if (!r.ok) throw new Error("Failed to fetch queue");
   return r.json();
 }
@@ -64,7 +75,7 @@ async function fetchQueueDetail(id: string): Promise<QueueDetail> {
 async function addAgent(queueId: string, name: string): Promise<Agent> {
   const r = await fetch(`/api/queues/${queueId}/agents`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...queueAuthHeader() },
     body: JSON.stringify({ name }),
   });
   if (!r.ok) throw new Error("Failed to add agent");
@@ -72,13 +83,13 @@ async function addAgent(queueId: string, name: string): Promise<Agent> {
 }
 
 async function removeAgent(queueId: string, agentId: string): Promise<void> {
-  await fetch(`/api/queues/${queueId}/agents/${agentId}`, { method: "DELETE" });
+  await fetch(`/api/queues/${queueId}/agents/${agentId}`, { method: "DELETE", headers: queueAuthHeader() });
 }
 
 async function acknowledge(queueId: string): Promise<void> {
   await fetch(`/api/queues/${queueId}/acknowledge`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...queueAuthHeader() },
   });
 }
 

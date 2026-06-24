@@ -2,18 +2,13 @@ import { Router } from "express";
 import { eq, and, desc } from "drizzle-orm";
 import { db, callbacksTable } from "@workspace/db";
 import { logger } from "../lib/logger.js";
+import { requireAgentAuth, type AuthenticatedRequest } from "../lib/require-agent-auth.js";
 
 const router = Router();
 
-function getAgentId(req: Parameters<Parameters<typeof router.get>[1]>[0]): string | null {
-  const id = req.headers["x-agent-id"];
-  return typeof id === "string" && id.length > 0 ? id : null;
-}
-
-/* GET /counter/callbacks — agent's callbacks */
-router.get("/counter/callbacks", async (req, res) => {
-  const agentId = getAgentId(req);
-  if (!agentId) { res.status(401).json({ error: "x-agent-id required" }); return; }
+/* GET /counter/callbacks — agent's own callbacks */
+router.get("/counter/callbacks", requireAgentAuth, async (req, res) => {
+  const agentId = (req as AuthenticatedRequest).agentId;
   try {
     const rows = await db.select().from(callbacksTable)
       .where(eq(callbacksTable.agentId, agentId))
@@ -26,9 +21,8 @@ router.get("/counter/callbacks", async (req, res) => {
 });
 
 /* POST /counter/callbacks — create a callback */
-router.post("/counter/callbacks", async (req, res) => {
-  const agentId = getAgentId(req);
-  if (!agentId) { res.status(401).json({ error: "x-agent-id required" }); return; }
+router.post("/counter/callbacks", requireAgentAuth, async (req, res) => {
+  const agentId = (req as AuthenticatedRequest).agentId;
   const { clientName, phone, timezone, scheduledAt, note } = req.body as {
     clientName?: string; phone?: string; timezone?: string; scheduledAt?: string; note?: string;
   };
@@ -48,9 +42,9 @@ router.post("/counter/callbacks", async (req, res) => {
 });
 
 /* PATCH /counter/callbacks/:id — update status */
-router.patch("/counter/callbacks/:id", async (req, res) => {
-  const agentId = getAgentId(req);
-  if (!agentId) { res.status(401).json({ error: "x-agent-id required" }); return; }
+router.patch("/counter/callbacks/:id", requireAgentAuth, async (req, res) => {
+  const agentId = (req as AuthenticatedRequest).agentId;
+  const callbackId = req.params["id"] as string;
   const { status } = req.body as { status?: string };
   if (!status || !["pending", "done", "missed"].includes(status)) {
     res.status(400).json({ error: "status must be pending | done | missed" }); return;
@@ -58,7 +52,7 @@ router.patch("/counter/callbacks/:id", async (req, res) => {
   try {
     await db.update(callbacksTable)
       .set({ status })
-      .where(and(eq(callbacksTable.id, req.params.id), eq(callbacksTable.agentId, agentId)));
+      .where(and(eq(callbacksTable.id, callbackId), eq(callbacksTable.agentId, agentId)));
     res.json({ ok: true });
   } catch (err) {
     logger.error({ err }, "callback update error");
@@ -67,12 +61,12 @@ router.patch("/counter/callbacks/:id", async (req, res) => {
 });
 
 /* DELETE /counter/callbacks/:id */
-router.delete("/counter/callbacks/:id", async (req, res) => {
-  const agentId = getAgentId(req);
-  if (!agentId) { res.status(401).json({ error: "x-agent-id required" }); return; }
+router.delete("/counter/callbacks/:id", requireAgentAuth, async (req, res) => {
+  const agentId = (req as AuthenticatedRequest).agentId;
+  const callbackId = req.params["id"] as string;
   try {
     await db.delete(callbacksTable)
-      .where(and(eq(callbacksTable.id, req.params.id), eq(callbacksTable.agentId, agentId)));
+      .where(and(eq(callbacksTable.id, callbackId), eq(callbacksTable.agentId, agentId)));
     res.json({ ok: true });
   } catch (err) {
     logger.error({ err }, "callback delete error");

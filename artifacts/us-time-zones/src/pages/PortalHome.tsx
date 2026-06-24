@@ -8,7 +8,7 @@ import {
 import { useState, useEffect } from "react";
 
 /* ── Types ─────────────────────────────────────────────────────── */
-interface Session  { id: string; username: string; plan?: string; }
+interface Session  { id: string; username: string; plan?: string; token?: string; }
 interface Announcement { id: string; message: string; postedAt: string; }
 interface TodayStats   { callCount: number; talkSeconds: number; }
 interface Goals        { dailyCallTarget: number; dailyTalkMinTarget: number; monthlyDealTarget: number; }
@@ -108,18 +108,20 @@ function MyStats({ session }: { session: Session }) {
 
   useEffect(() => {
     const id = session.id;
+    const token = session.token;
+    const headers: HeadersInit = token ? { Authorization: `Bearer ${token}` } : {};
     void Promise.all([
-      fetch(`/api/counter/users/${id}/today`).then(r => r.ok ? r.json() as Promise<TodayStats> : null),
-      fetch(`/api/counter/users/${id}/goals`).then(r => r.ok ? r.json() as Promise<Goals> : null),
-      fetch(`/api/counter/users/${id}/enrollments?month=${month}`).then(r => r.ok ? r.json() as Promise<EnrollData> : null),
-      fetch(`/api/counter/users/${id}/history`).then(r => r.ok ? r.json() as Promise<HistoryRow[]> : []),
+      fetch(`/api/counter/users/${id}/today`, { headers }).then(r => r.ok ? r.json() as Promise<TodayStats> : null),
+      fetch(`/api/counter/users/${id}/goals`, { headers }).then(r => r.ok ? r.json() as Promise<Goals> : null),
+      fetch(`/api/counter/users/${id}/enrollments?month=${month}`, { headers }).then(r => r.ok ? r.json() as Promise<EnrollData> : null),
+      fetch(`/api/counter/users/${id}/history`, { headers }).then(r => r.ok ? r.json() as Promise<HistoryRow[]> : []),
     ]).then(([t, g, e, h]) => {
       if (t) setToday(t);
       if (g) setGoals(g);
       if (e) setEnroll(e);
       if (h) setHistory(h as HistoryRow[]);
     }).catch(() => {});
-  }, [session.id, month]);
+  }, [session.id, session.token, month]);
 
   /* streak — consecutive days with >0 calls going back from yesterday */
   const streak = (() => {

@@ -4,7 +4,7 @@ import { eq, and, desc } from "drizzle-orm";
 import { scrypt, timingSafeEqual } from "crypto";
 import { promisify } from "util";
 import bcrypt from "bcryptjs";
-import { signAgentToken } from "../lib/require-agent-auth.js";
+import { signAgentToken, requireAgentAuth, type AuthenticatedRequest } from "../lib/require-agent-auth.js";
 import {
   db,
   counterUsersTable,
@@ -210,14 +210,18 @@ router.post("/counter/login", async (req, res) => {
 });
 
 /* ─── Daily stats ────────────────────────────────────────────── */
-router.get("/counter/users/:userId/today", async (req, res) => {
+router.get("/counter/users/:userId/today", requireAgentAuth, async (req, res) => {
+  const agentId = (req as AuthenticatedRequest).agentId;
+  if (req.params.userId !== agentId) { res.status(403).json({ error: "Forbidden" }); return; }
   const date = todayKey();
   const [row] = await db.select().from(counterDailyStatsTable)
     .where(and(eq(counterDailyStatsTable.userId, req.params.userId), eq(counterDailyStatsTable.date, date)));
   res.json(row ?? { userId: req.params.userId, date, callCount: 0, talkSeconds: 0 });
 });
 
-router.put("/counter/users/:userId/today", async (req, res) => {
+router.put("/counter/users/:userId/today", requireAgentAuth, async (req, res) => {
+  const agentId = (req as AuthenticatedRequest).agentId;
+  if (req.params.userId !== agentId) { res.status(403).json({ error: "Forbidden" }); return; }
   const { callCount, talkSeconds } = req.body as { callCount?: number; talkSeconds?: number };
   if (callCount == null || talkSeconds == null) {
     res.status(400).json({ error: "callCount and talkSeconds are required" }); return;
@@ -232,7 +236,9 @@ router.put("/counter/users/:userId/today", async (req, res) => {
   res.json(row);
 });
 
-router.get("/counter/users/:userId/history", async (req, res) => {
+router.get("/counter/users/:userId/history", requireAgentAuth, async (req, res) => {
+  const agentId = (req as AuthenticatedRequest).agentId;
+  if (req.params.userId !== agentId) { res.status(403).json({ error: "Forbidden" }); return; }
   const today = todayKey();
   const rows = await db.select().from(counterDailyStatsTable)
     .where(eq(counterDailyStatsTable.userId, req.params.userId))
@@ -241,14 +247,18 @@ router.get("/counter/users/:userId/history", async (req, res) => {
 });
 
 /* ─── Monthly leads (Kuber) ──────────────────────────────────── */
-router.get("/counter/users/:userId/leads", async (req, res) => {
+router.get("/counter/users/:userId/leads", requireAgentAuth, async (req, res) => {
+  const agentId = (req as AuthenticatedRequest).agentId;
+  if (req.params.userId !== agentId) { res.status(403).json({ error: "Forbidden" }); return; }
   const month = (req.query.month as string) || monthKey();
   const [row] = await db.select().from(counterMonthlyLeadsTable)
     .where(and(eq(counterMonthlyLeadsTable.userId, req.params.userId), eq(counterMonthlyLeadsTable.month, month)));
   res.json({ leadsAssigned: row?.leadsAssigned ?? 0, month });
 });
 
-router.put("/counter/users/:userId/leads", async (req, res) => {
+router.put("/counter/users/:userId/leads", requireAgentAuth, async (req, res) => {
+  const agentId = (req as AuthenticatedRequest).agentId;
+  if (req.params.userId !== agentId) { res.status(403).json({ error: "Forbidden" }); return; }
   const { leadsAssigned } = req.body as { leadsAssigned?: number };
   if (leadsAssigned == null || leadsAssigned < 0) {
     res.status(400).json({ error: "leadsAssigned must be a non-negative number" }); return;
@@ -264,7 +274,9 @@ router.put("/counter/users/:userId/leads", async (req, res) => {
 });
 
 /* ─── Enrollments ────────────────────────────────────────────── */
-router.get("/counter/users/:userId/enrollments", async (req, res) => {
+router.get("/counter/users/:userId/enrollments", requireAgentAuth, async (req, res) => {
+  const agentId = (req as AuthenticatedRequest).agentId;
+  if (req.params.userId !== agentId) { res.status(403).json({ error: "Forbidden" }); return; }
   const month = (req.query.month as string) || monthKey();
   const [user, rows, todayStats, leadsRow] = await Promise.all([
     db.select({ plan: counterUsersTable.plan }).from(counterUsersTable)
@@ -313,7 +325,9 @@ router.get("/counter/users/:userId/enrollments", async (req, res) => {
   });
 });
 
-router.post("/counter/users/:userId/enrollments", async (req, res) => {
+router.post("/counter/users/:userId/enrollments", requireAgentAuth, async (req, res) => {
+  const agentId = (req as AuthenticatedRequest).agentId;
+  if (req.params.userId !== agentId) { res.status(403).json({ error: "Forbidden" }); return; }
   const { amountDollars, date, planAssigned } = req.body as { amountDollars?: number; date?: string; planAssigned?: string };
   if (!amountDollars || amountDollars <= 0) {
     res.status(400).json({ error: "amountDollars must be a positive number" }); return;
@@ -336,18 +350,23 @@ router.post("/counter/users/:userId/enrollments", async (req, res) => {
   res.status(201).json(row);
 });
 
-router.delete("/counter/enrollments/:id", async (req, res) => {
+router.delete("/counter/enrollments/:id", requireAgentAuth, async (req, res) => {
+  const agentId = (req as AuthenticatedRequest).agentId;
+  const enrollmentId = req.params["id"] as string;
   const deleted = await db.delete(counterEnrollmentsTable)
-    .where(eq(counterEnrollmentsTable.id, req.params.id)).returning();
+    .where(and(eq(counterEnrollmentsTable.id, enrollmentId), eq(counterEnrollmentsTable.userId, agentId)))
+    .returning();
   if (!deleted.length) { res.status(404).json({ error: "Not found" }); return; }
   res.status(204).end();
 });
 
-router.patch("/counter/enrollments/:id/notes", async (req, res) => {
+router.patch("/counter/enrollments/:id/notes", requireAgentAuth, async (req, res) => {
+  const agentId = (req as AuthenticatedRequest).agentId;
+  const enrollmentId = req.params["id"] as string;
   const { notes } = req.body as { notes?: string };
   const [row] = await db.update(counterEnrollmentsTable)
     .set({ notes: notes ?? "" })
-    .where(eq(counterEnrollmentsTable.id, req.params.id))
+    .where(and(eq(counterEnrollmentsTable.id, enrollmentId), eq(counterEnrollmentsTable.userId, agentId)))
     .returning();
   if (!row) { res.status(404).json({ error: "Not found" }); return; }
   res.json(row);
@@ -570,7 +589,9 @@ router.delete("/counter/competitions/awards/:awardId", async (req, res) => {
 });
 
 /* ── Agent goals — agent self-service read ────────────────────── */
-router.get("/counter/users/:id/goals", async (req, res) => {
+router.get("/counter/users/:id/goals", requireAgentAuth, async (req, res) => {
+  const agentId = (req as AuthenticatedRequest).agentId;
+  if (req.params.id !== agentId) { res.status(403).json({ error: "Forbidden" }); return; }
   const [goals] = await db
     .select()
     .from(agentGoalsTable)

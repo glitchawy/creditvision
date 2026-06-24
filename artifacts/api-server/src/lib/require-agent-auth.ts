@@ -6,6 +6,11 @@ export interface AgentJwtPayload {
   username: string;
 }
 
+export interface AuthenticatedRequest extends Request {
+  agentId: string;
+  agentUsername: string;
+}
+
 export function signAgentToken(payload: AgentJwtPayload): string {
   const secret = process.env.SESSION_SECRET;
   if (!secret) throw new Error("SESSION_SECRET is not set");
@@ -26,7 +31,9 @@ export function requireAgentAuth(req: Request, res: Response, next: NextFunction
   }
   try {
     const payload = jwt.verify(token, secret) as AgentJwtPayload;
-    (req as Request & { agentId: string }).agentId = payload.sub;
+    const authReq = req as AuthenticatedRequest;
+    authReq.agentId = payload.sub;
+    authReq.agentUsername = payload.username;
     next();
   } catch {
     res.status(401).json({ error: "Invalid or expired session" });

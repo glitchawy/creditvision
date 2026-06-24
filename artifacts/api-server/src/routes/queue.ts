@@ -1,11 +1,12 @@
 import { Router } from "express";
 import { eq, asc, max } from "drizzle-orm";
 import { db, queuesTable, queueAgentsTable } from "@workspace/db";
+import { requireAgentAuth } from "../lib/require-agent-auth.js";
 
 const router = Router();
 
 /* ─── List all queues (summary) ─────────────────────────────── */
-router.get("/queues", async (_req, res) => {
+router.get("/queues", requireAgentAuth, async (_req, res) => {
   const queues = await db.select().from(queuesTable).orderBy(asc(queuesTable.createdAt));
   const result = await Promise.all(
     queues.map(async (q) => {
@@ -27,7 +28,7 @@ router.get("/queues", async (_req, res) => {
 });
 
 /* ─── Create a queue ─────────────────────────────────────────── */
-router.post("/queues", async (req, res) => {
+router.post("/queues", requireAgentAuth, async (req, res) => {
   const { name } = req.body as { name?: string };
   if (!name?.trim()) { res.status(400).json({ error: "name is required" }); return; }
   const [q] = await db.insert(queuesTable).values({ name: name.trim() }).returning();
@@ -35,15 +36,17 @@ router.post("/queues", async (req, res) => {
 });
 
 /* ─── Delete a queue ─────────────────────────────────────────── */
-router.delete("/queues/:id", async (req, res) => {
-  const deleted = await db.delete(queuesTable).where(eq(queuesTable.id, req.params.id)).returning();
+router.delete("/queues/:id", requireAgentAuth, async (req, res) => {
+  const queueId = req.params["id"] as string;
+  const deleted = await db.delete(queuesTable).where(eq(queuesTable.id, queueId)).returning();
   if (!deleted.length) { res.status(404).json({ error: "Not found" }); return; }
   res.status(204).end();
 });
 
 /* ─── Get a single queue's full state ───────────────────────── */
-router.get("/queues/:id", async (req, res) => {
-  const [q] = await db.select().from(queuesTable).where(eq(queuesTable.id, req.params.id));
+router.get("/queues/:id", requireAgentAuth, async (req, res) => {
+  const queueId = req.params["id"] as string;
+  const [q] = await db.select().from(queuesTable).where(eq(queuesTable.id, queueId));
   if (!q) { res.status(404).json({ error: "Not found" }); return; }
   const agents = await db
     .select()
@@ -54,13 +57,13 @@ router.get("/queues/:id", async (req, res) => {
 });
 
 /* ─── Add an agent ───────────────────────────────────────────── */
-router.post("/queues/:id/agents", async (req, res) => {
-  const [q] = await db.select().from(queuesTable).where(eq(queuesTable.id, req.params.id));
+router.post("/queues/:id/agents", requireAgentAuth, async (req, res) => {
+  const queueId = req.params["id"] as string;
+  const [q] = await db.select().from(queuesTable).where(eq(queuesTable.id, queueId));
   if (!q) { res.status(404).json({ error: "Not found" }); return; }
   const { name } = req.body as { name?: string };
   if (!name?.trim()) { res.status(400).json({ error: "name is required" }); return; }
 
-  // Position = max existing position + 1 (append to back)
   const [{ maxPos }] = await db
     .select({ maxPos: max(queueAgentsTable.position) })
     .from(queueAgentsTable)
@@ -75,17 +78,18 @@ router.post("/queues/:id/agents", async (req, res) => {
 });
 
 /* ─── Remove an agent ────────────────────────────────────────── */
-router.delete("/queues/:id/agents/:agentId", async (req, res) => {
+router.delete("/queues/:id/agents/:agentId", requireAgentAuth, async (req, res) => {
+  const queueId = req.params["id"] as string;
+  const agentParamId = req.params["agentId"] as string;
   const deleted = await db
     .delete(queueAgentsTable)
-    .where(eq(queueAgentsTable.id, req.params.agentId))
+    .where(eq(queueAgentsTable.id, agentParamId))
     .returning();
   if (!deleted.length) { res.status(404).json({ error: "Agent not found" }); return; }
-  // Re-compact positions for this queue
   const remaining = await db
     .select()
     .from(queueAgentsTable)
-    .where(eq(queueAgentsTable.queueId, req.params.id))
+    .where(eq(queueAgentsTable.queueId, queueId))
     .orderBy(asc(queueAgentsTable.position));
   await Promise.all(
     remaining.map((a, i) =>
@@ -96,11 +100,12 @@ router.delete("/queues/:id/agents/:agentId", async (req, res) => {
 });
 
 /* ─── Acknowledge — rotate current agent to back ─────────────── */
-router.post("/queues/:id/acknowledge", async (req, res) => {
+router.post("/queues/:id/acknowledge", requireAgentAuth, async (req, res) => {
+  const queueId = req.params["id"] as string;
   const agents = await db
     .select()
     .from(queueAgentsTable)
-    .where(eq(queueAgentsTable.queueId, req.params.id))
+    .where(eq(queueAgentsTable.queueId, queueId))
     .orderBy(asc(queueAgentsTable.position));
   if (!agents.length) { res.status(400).json({ error: "No agents in queue" }); return; }
 
@@ -114,7 +119,7 @@ router.post("/queues/:id/acknowledge", async (req, res) => {
   const updated = await db
     .select()
     .from(queueAgentsTable)
-    .where(eq(queueAgentsTable.queueId, req.params.id))
+    .where(eq(queueAgentsTable.queueId, queueId))
     .orderBy(asc(queueAgentsTable.position));
   res.json({ agents: updated });
 });

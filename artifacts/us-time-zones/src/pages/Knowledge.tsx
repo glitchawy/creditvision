@@ -337,17 +337,20 @@ function VerifyTab() {
     if (saving || saved) return;
     setSaving(true); setSaveError(null);
     try {
-      const session = JSON.parse(localStorage.getItem("counter-session-v1") ?? "{}");
+      const storedSession = JSON.parse(localStorage.getItem("counter-session-v1") ?? "{}") as { token?: string };
+      const token = storedSession?.token;
       const resp = await fetch("/api/verifications", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
         body: JSON.stringify({
           enrollmentId: enrollmentId.trim(),
           backendId: backendId ?? "",
           backendName: b?.name ?? "",
           overallResult,
           answers,
-          agentUsername: session?.username ?? null,
         }),
       });
       if (!resp.ok) throw new Error("Save failed");
@@ -1207,9 +1210,9 @@ function HistoryTab() {
   const fetchRecords = useCallback(async () => {
     setLoading(true); setError(null);
     try {
-      const params = new URLSearchParams();
-      if (scope === "mine" && username) params.set("agentUsername", username);
-      const resp = await fetch(`/api/verifications?${params}`);
+      const token = (session as { token?: string })?.token;
+      const headers: HeadersInit = token ? { Authorization: `Bearer ${token}` } : {};
+      const resp = await fetch(`/api/verifications`, { headers });
       if (!resp.ok) throw new Error("Failed to load");
       setRecords(await resp.json() as VerifRecord[]);
     } catch {
@@ -1217,7 +1220,7 @@ function HistoryTab() {
     } finally {
       setLoading(false);
     }
-  }, [scope, username]);
+  }, [session]);
 
   useEffect(() => { fetchRecords(); }, [fetchRecords]);
 

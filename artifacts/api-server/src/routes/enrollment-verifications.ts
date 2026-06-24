@@ -3,12 +3,18 @@ import { db } from "@workspace/db";
 import { enrollmentVerificationsTable, insertEnrollmentVerificationSchema } from "@workspace/db/schema";
 import { eq, desc, and } from "drizzle-orm";
 import { logger } from "../lib/logger.js";
+import { requireAgentAuth, type AuthenticatedRequest } from "../lib/require-agent-auth.js";
 
 const router = Router();
 
 /* POST /api/verifications — save a completed verification */
-router.post("/verifications", async (req, res) => {
-  const parsed = insertEnrollmentVerificationSchema.safeParse(req.body);
+router.post("/verifications", requireAgentAuth, async (req, res) => {
+  const agentUsername = (req as AuthenticatedRequest).agentUsername;
+
+  const parsed = insertEnrollmentVerificationSchema.safeParse({
+    ...req.body,
+    agentUsername,
+  });
   if (!parsed.success) {
     res.status(400).json({ error: "Invalid payload", issues: parsed.error.issues });
     return;
@@ -23,22 +29,20 @@ router.post("/verifications", async (req, res) => {
   res.status(201).json(row);
 });
 
-/* GET /api/verifications — list verifications, optional ?enrollmentId= and ?agentUsername= filters */
-router.get("/verifications", async (req, res) => {
-  const { enrollmentId, agentUsername } = req.query as {
-    enrollmentId?: string;
-    agentUsername?: string;
-  };
+/* GET /api/verifications — list verifications for the authenticated agent */
+router.get("/verifications", requireAgentAuth, async (req, res) => {
+  const agentUsername = (req as AuthenticatedRequest).agentUsername;
+  const { enrollmentId } = req.query as { enrollmentId?: string };
 
   const conditions = [
+    eq(enrollmentVerificationsTable.agentUsername, agentUsername),
     enrollmentId ? eq(enrollmentVerificationsTable.enrollmentId, enrollmentId) : undefined,
-    agentUsername ? eq(enrollmentVerificationsTable.agentUsername, agentUsername) : undefined,
   ].filter(Boolean) as Parameters<typeof and>;
 
   const rows = await db
     .select()
     .from(enrollmentVerificationsTable)
-    .where(conditions.length ? and(...conditions) : undefined)
+    .where(and(...conditions))
     .orderBy(desc(enrollmentVerificationsTable.createdAt))
     .limit(200);
 
@@ -46,11 +50,17 @@ router.get("/verifications", async (req, res) => {
 });
 
 /* GET /api/verifications/:id — single record by DB uuid */
-router.get("/verifications/:id", async (req, res) => {
+router.get("/verifications/:id", requireAgentAuth, async (req, res) => {
+  const agentUsername = (req as AuthenticatedRequest).agentUsername;
+  const verificationId = req.params["id"] as string;
+
   const rows = await db
     .select()
     .from(enrollmentVerificationsTable)
-    .where(eq(enrollmentVerificationsTable.id, req.params.id))
+    .where(and(
+      eq(enrollmentVerificationsTable.id, verificationId),
+      eq(enrollmentVerificationsTable.agentUsername, agentUsername),
+    ))
     .limit(1);
 
   if (!rows.length) {

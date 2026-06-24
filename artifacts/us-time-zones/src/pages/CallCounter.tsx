@@ -147,9 +147,22 @@ function isEligible(u: LeaderboardUser, criteriaType: string, criteriaValue: num
 }
 
 /* ─── API helpers ────────────────────────────────────────────── */
+function getToken(): string | null {
+  try {
+    const s = JSON.parse(localStorage.getItem("counter-session-v1") ?? "{}") as { token?: string };
+    return s?.token ?? null;
+  } catch { return null; }
+}
+function authHeader(): Record<string, string> {
+  const token = getToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
 async function apiPost(path: string, body: object) {
   const r = await fetch(`/api${path}`, {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...authHeader() },
+    body: JSON.stringify(body),
   });
   const data = await r.json();
   if (!r.ok) throw new Error(data.error ?? "Request failed");
@@ -157,24 +170,28 @@ async function apiPost(path: string, body: object) {
 }
 async function apiPut(path: string, body: object) {
   const r = await fetch(`/api${path}`, {
-    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    method: "PUT",
+    headers: { "Content-Type": "application/json", ...authHeader() },
+    body: JSON.stringify(body),
   });
   const data = await r.json();
   if (!r.ok) throw new Error(data.error ?? "Request failed");
   return data;
 }
 async function apiGet(path: string) {
-  const r = await fetch(`/api${path}`);
+  const r = await fetch(`/api${path}`, { headers: authHeader() });
   const data = await r.json();
   if (!r.ok) throw new Error(data.error ?? "Request failed");
   return data;
 }
 async function apiDelete(path: string) {
-  await fetch(`/api${path}`, { method: "DELETE" });
+  await fetch(`/api${path}`, { method: "DELETE", headers: authHeader() });
 }
 async function apiPatch(path: string, body: object) {
   const r = await fetch(`/api${path}`, {
-    method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...authHeader() },
+    body: JSON.stringify(body),
   });
   const data = await r.json();
   if (!r.ok) throw new Error(data.error ?? "Request failed");
@@ -1330,8 +1347,7 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
 
   // Load agent's personal goals
   useEffect(() => {
-    fetch(`/api/counter/users/${session.id}/goals`)
-      .then(r => r.ok ? r.json() : null)
+    apiGet(`/counter/users/${session.id}/goals`)
       .then(d => d && setAgentGoals({ dailyCallTarget: d.dailyCallTarget ?? 100, dailyTalkMinTarget: d.dailyTalkMinTarget ?? 150 }))
       .catch(() => {});
   }, [session.id]);
