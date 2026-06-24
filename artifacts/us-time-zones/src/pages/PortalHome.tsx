@@ -414,8 +414,6 @@ export default function PortalHome() {
         {/* My Stats (logged-in only) */}
         {session && <MyStats session={session} />}
 
-        {/* App carousel */}
-        <AppCarousel />
       </div>
     </div>
   );
