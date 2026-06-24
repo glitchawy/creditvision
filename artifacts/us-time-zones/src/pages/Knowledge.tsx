@@ -2,8 +2,8 @@ import { useState, useMemo, useRef, useEffect, useCallback, type ReactElement } 
 import { useParams, useLocation } from "wouter";
 import {
   BookOpen, Search, ClipboardCheck, ChevronDown, ChevronUp,
-  CheckCircle2, XCircle, AlertCircle, RotateCcw, ArrowRight,
-  ArrowLeft, Info, X, MessageCircle, Send, Bot, Loader2, Sparkles,
+  CheckCircle2, XCircle, AlertCircle, RotateCcw, ArrowRight, ArrowLeft,
+  Info, X, MessageCircle, Send, Bot, Loader2, Sparkles,
   History, RefreshCw, User, Users, ChevronRight, ImagePlus, Copy, Check,
   Zap,
 } from "lucide-react";
@@ -1548,10 +1548,10 @@ function ObjectionTab() {
 /* ══════════════════════════════════════════════════════════════════
    MAIN PAGE — URL-routed
 ══════════════════════════════════════════════════════════════════ */
-type Tab = "knowledge" | "search" | "verify" | "ai" | "history" | "objection";
+type Tab = "book" | "search" | "verify" | "ai" | "history" | "objection";
 
 const SECTION_CONFIG: { id: Tab; label: string; icon: typeof BookOpen; desc: string }[] = [
-  { id: "knowledge", label: "Book of Knowledge",  icon: BookOpen,       desc: "Enrollment guidelines for Level Debt, Pinnacle Legal, and Arnold & Smith" },
+  { id: "book",      label: "Book of Knowledge",  icon: BookOpen,       desc: "Enrollment guidelines for Level Debt, Pinnacle Legal, and Arnold & Smith" },
   { id: "search",    label: "Search",              icon: Search,         desc: "Search across all knowledge articles and guidelines" },
   { id: "verify",    label: "Verify Enrollment",   icon: ClipboardCheck, desc: "Step-by-step enrollment verification checklist" },
   { id: "ai",        label: "AI Assistant",         icon: MessageCircle,  desc: "Ask the AI any enrollment or compliance question" },
@@ -1567,25 +1567,25 @@ export default function Knowledge() {
   if (section) {
     const config = SECTION_CONFIG.find(s => s.id === section);
     const Icon = config?.icon ?? BookOpen;
+    const isPurple = section === "ai" || section === "objection";
     return (
       <div className="min-h-screen bg-[#070e1a] text-white">
-        <div className="max-w-4xl mx-auto px-4 py-10 flex flex-col gap-8">
+        <div className="max-w-4xl mx-auto px-4 py-10 flex flex-col gap-6">
 
-          {/* Breadcrumb */}
-          <div className="flex items-center gap-2 text-sm">
-            <button onClick={() => navigate("/knowledge")}
-              className="flex items-center gap-1.5 text-white/40 hover:text-emerald-400 transition font-medium">
-              <ArrowLeft className="w-3.5 h-3.5" /> Knowledge Hub
-            </button>
-            <span className="text-white/15">/</span>
-            <div className="flex items-center gap-1.5 text-white/70">
-              <Icon className="w-3.5 h-3.5 text-emerald-400" />
-              <span className="font-semibold">{config?.label}</span>
+          {/* Page header */}
+          <div className="flex items-center gap-3">
+            <div className={`w-9 h-9 rounded-xl flex items-center justify-center border ${
+              isPurple
+                ? "bg-violet-500/10 border-violet-500/20"
+                : "bg-emerald-500/10 border-emerald-500/20"
+            }`}>
+              <Icon className={`w-5 h-5 ${isPurple ? "text-violet-400" : "text-emerald-400"}`} />
             </div>
+            <h1 className="text-xl font-extrabold text-white tracking-tight">{config?.label}</h1>
           </div>
 
           {/* Content */}
-          {section === "knowledge" && <KnowledgeBook />}
+          {section === "book"      && <KnowledgeBook />}
           {section === "search"    && <SearchTab />}
           {section === "verify"    && <VerifyTab />}
           {section === "ai"        && <AIAssistantTab />}

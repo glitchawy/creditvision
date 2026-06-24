@@ -17,6 +17,7 @@ import Trainer from "@/pages/Trainer";
 import {
   Shield, BookMarked, X, ChevronRight, LogOut, User,
   Bot, Send, Loader2, Clock, BarChart2, Trophy, BookOpen, Home, DollarSign,
+  Search, ClipboardCheck, MessageCircle, Zap, History,
 } from "lucide-react";
 
 const queryClient = new QueryClient();
@@ -318,6 +319,50 @@ function QuickRefPanel() {
   );
 }
 
+/* ── Knowledge sub-nav ───────────────────────────────────────── */
+const KNOWLEDGE_NAV = [
+  { id: "_hub",      label: "Hub",               icon: BookOpen,       path: "/knowledge"           },
+  { id: "book",      label: "Book of Knowledge",  icon: BookOpen,       path: "/knowledge/book"      },
+  { id: "search",    label: "Search",             icon: Search,         path: "/knowledge/search"    },
+  { id: "verify",    label: "Verify",             icon: ClipboardCheck, path: "/knowledge/verify"    },
+  { id: "ai",        label: "AI Assistant",       icon: MessageCircle,  path: "/knowledge/ai"        },
+  { id: "objection", label: "Objections",         icon: Zap,            path: "/knowledge/objection" },
+  { id: "history",   label: "History",            icon: History,        path: "/knowledge/history"   },
+];
+
+function KnowledgeSubNav() {
+  const [location, navigate] = useLocation();
+  return (
+    <div className="bg-[#060d1c]/80 border-b border-white/[0.05] overflow-x-auto">
+      <div className="max-w-4xl mx-auto px-4 flex gap-0.5 py-2">
+        {KNOWLEDGE_NAV.map(({ id, label, icon: Icon, path }) => {
+          const active =
+            id === "_hub"
+              ? location === "/knowledge"
+              : location === path;
+          const isPurple = id === "ai" || id === "objection";
+          return (
+            <button
+              key={id}
+              onClick={() => navigate(path)}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all border ${
+                active
+                  ? isPurple
+                    ? "bg-violet-500/12 text-violet-300 border-violet-500/20"
+                    : "bg-emerald-500/12 text-emerald-300 border-emerald-500/20"
+                  : "text-white/35 hover:text-white/65 hover:bg-white/5 border-transparent"
+              }`}
+            >
+              <Icon className="w-3 h-3" />
+              {label}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 /* ── Nav config ─────────────────────────────────────────────── */
 const NAV_LINKS = [
   { path: "/time-zones",   label: "Time Zones",   icon: Clock       },
@@ -484,10 +529,12 @@ function TopBar() {
 }
 
 function Router() {
+  const [location] = useLocation();
   return (
     <>
       <TopBar />
       <AnnouncementBanner />
+      {location.startsWith("/knowledge") && <KnowledgeSubNav />}
       <Switch>
         <Route path="/" component={PortalHome} />
         <Route path="/time-zones" component={HomePage} />
