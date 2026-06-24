@@ -539,7 +539,6 @@ function Router() {
     <>
       <TopBar />
       <AnnouncementBanner />
-      {location.startsWith("/knowledge") && <KnowledgeSubNav />}
       <Switch>
         <Route path="/" component={PortalHome} />
         <Route path="/time-zones" component={HomePage} />
