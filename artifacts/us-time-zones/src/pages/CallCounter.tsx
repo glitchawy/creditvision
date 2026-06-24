@@ -1420,7 +1420,7 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
       const { callCount, talkSeconds } = todayRef.current;
       fetch(`/api/counter/users/${session.id}/today`, {
         method: "PUT", keepalive: true,
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...authHeader() },
         body: JSON.stringify({ callCount, talkSeconds }),
       });
     };
@@ -2291,7 +2291,8 @@ export default function CallCounter() {
       const r = localStorage.getItem(SESSION_KEY);
       if (!r) return null;
       const s = JSON.parse(r) as Partial<Session>;
-      return { id: s.id ?? "", username: s.username ?? "", plan: (s.plan as Plan) ?? "RMS" };
+      if (!s.token) { localStorage.removeItem(SESSION_KEY); return null; }
+      return { id: s.id ?? "", username: s.username ?? "", plan: (s.plan as Plan) ?? "RMS", token: s.token };
     } catch { return null; }
   });
   function handleAuth(s: Session) { localStorage.setItem(SESSION_KEY, JSON.stringify(s)); setSession(s); }
