@@ -5,7 +5,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { useState, useEffect, useRef } from "react";
 import NotFound from "@/pages/not-found";
 import PortalHome from "@/pages/PortalHome";
-import Home from "@/pages/Home";
+import HomePage from "@/pages/Home";
 import CallQueue from "@/pages/CallQueue";
 import CallCounter from "@/pages/CallCounter";
 import Leaderboard from "@/pages/Leaderboard";
@@ -15,8 +15,8 @@ import Admin from "@/pages/Admin";
 import Callbacks from "@/pages/Callbacks";
 import Trainer from "@/pages/Trainer";
 import {
-  Shield, BookMarked, X, ChevronRight, LayoutGrid, LogOut, User, ChevronLeft,
-  Bot, Send, Loader2,
+  Shield, BookMarked, X, ChevronRight, LogOut, User,
+  Bot, Send, Loader2, Clock, BarChart2, Trophy, BookOpen, Home,
 } from "lucide-react";
 
 const queryClient = new QueryClient();
@@ -318,26 +318,21 @@ function QuickRefPanel() {
   );
 }
 
-/* ── Page label map ─────────────────────────────────────────── */
-const PAGE_LABELS: Record<string, string> = {
-  "/time-zones":  "Time Zones",
-  "/queue":       "Call Queue",
-  "/counter":     "Call Counter",
-  "/leaderboard": "Leaderboard",
-  "/tts":         "Text to Speech",
-  "/knowledge":   "Knowledge",
-  "/callbacks":   "Callback Scheduler",
-  "/trainer":     "Agent Trainer",
-  "/admin":       "Admin",
-};
+/* ── Nav config ─────────────────────────────────────────────── */
+const NAV_LINKS = [
+  { path: "/time-zones",  label: "Time Zones",  icon: Clock    },
+  { path: "/counter",     label: "Counter",     icon: BarChart2 },
+  { path: "/leaderboard", label: "Leaderboard", icon: Trophy   },
+  { path: "/knowledge",   label: "Knowledge",   icon: BookOpen },
+];
 
 /* ── Navigation ──────────────────────────────────────────────── */
 function TopBar() {
   const [location, navigate] = useLocation();
   const session = useSession();
+  const [menuOpen, setMenuOpen] = useState(false);
 
-  const isPortal = location === "/";
-  const pageLabel = Object.entries(PAGE_LABELS).find(([p]) => location.startsWith(p))?.[1];
+  const isHome = location === "/";
 
   function signOut() {
     localStorage.removeItem("counter-session-v1");
@@ -345,74 +340,144 @@ function TopBar() {
     navigate("/");
   }
 
+  const initials = session?.username ? session.username.slice(0, 2).toUpperCase() : "";
+
   return (
-    <div className="sticky top-0 z-50 bg-[#070e1a]/95 backdrop-blur border-b border-white/8">
-      <div className="max-w-7xl mx-auto px-4 flex items-center gap-2 py-2">
+    <div className="sticky top-0 z-50">
+      {/* Main bar */}
+      <div className="bg-[#060d1c]/96 backdrop-blur-xl border-b border-white/[0.07]">
+        <div className="max-w-7xl mx-auto px-4 h-14 flex items-center gap-3">
 
-        {/* Portal home button */}
-        <button
-          onClick={() => navigate("/")}
-          title="Portal Home"
-          className={`flex items-center justify-center w-9 h-9 rounded-xl transition shrink-0
-            ${isPortal ? "bg-sky-600 text-white" : "text-white/30 hover:text-white/70 hover:bg-white/8"}`}
-        >
-          <LayoutGrid className="w-4 h-4" />
-        </button>
-
-        {/* Breadcrumb on sub-pages */}
-        {!isPortal && pageLabel && (
-          <div className="flex items-center gap-1.5 text-sm">
-            <ChevronLeft className="w-3.5 h-3.5 text-white/20" />
-            <span className="font-semibold text-white/70">{pageLabel}</span>
-          </div>
-        )}
-
-        {/* Spacer */}
-        <div className="flex-1" />
-
-        {/* Account info */}
-        <div className="flex items-center gap-2 shrink-0">
-          {session ? (
-            <>
-              {session.plan && (
-                <span className="hidden sm:block text-[10px] font-bold uppercase tracking-widest text-amber-400/70 border border-amber-500/20 bg-amber-500/8 rounded-full px-2.5 py-1">
-                  {session.plan}
-                </span>
-              )}
-              <div className="flex items-center gap-2 bg-white/5 border border-white/8 rounded-xl px-3 py-1.5">
-                <div className="w-6 h-6 rounded-full bg-sky-600/60 flex items-center justify-center shrink-0">
-                  <span className="text-[10px] font-bold text-white uppercase">
-                    {session.username.charAt(0)}
-                  </span>
-                </div>
-                <span className="text-xs font-semibold text-white/70 hidden sm:block max-w-[100px] truncate">
-                  {session.username}
-                </span>
-                <button onClick={signOut} title="Sign out" className="text-white/25 hover:text-white/60 transition ml-1">
-                  <LogOut className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </>
-          ) : (
-            <button
-              onClick={() => navigate("/counter")}
-              className="flex items-center gap-1.5 text-xs font-semibold text-white/40 hover:text-white/70 bg-white/5 border border-white/8 hover:border-white/15 rounded-xl px-3 py-1.5 transition"
-            >
-              <User className="w-3.5 h-3.5" />
-              <span className="hidden sm:block">Sign In</span>
-            </button>
-          )}
-
-          {/* Admin */}
-          <button onClick={() => navigate("/admin")}
-            title="Admin"
-            className={`flex items-center justify-center w-9 h-9 rounded-xl transition
-              ${location.startsWith("/admin") ? "bg-sky-600 text-white" : "text-white/20 hover:text-white/60 hover:bg-white/8"}`}>
-            <Shield className="w-4 h-4" />
+          {/* Brand */}
+          <button
+            onClick={() => navigate("/")}
+            className="flex items-center gap-2.5 shrink-0 group mr-2"
+          >
+            <div className={`w-8 h-8 rounded-xl flex items-center justify-center transition-all duration-200
+              ${isHome ? "bg-sky-500 shadow-lg shadow-sky-500/30" : "bg-sky-600/20 border border-sky-500/20 group-hover:bg-sky-500/30"}`}>
+              <Home className={`w-4 h-4 transition-colors ${isHome ? "text-white" : "text-sky-400"}`} />
+            </div>
+            <span className="text-sm font-bold text-white/80 group-hover:text-white transition hidden sm:block tracking-tight">
+              Agent Portal
+            </span>
           </button>
-        </div>
 
+          {/* Divider */}
+          <div className="w-px h-5 bg-white/8 hidden sm:block shrink-0" />
+
+          {/* Nav links — desktop */}
+          <nav className="hidden md:flex items-center gap-0.5 flex-1">
+            {NAV_LINKS.map(({ path, label, icon: Icon }) => {
+              const active = location.startsWith(path);
+              return (
+                <button
+                  key={path}
+                  onClick={() => navigate(path)}
+                  className={`relative flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all duration-150
+                    ${active
+                      ? "text-white bg-white/8"
+                      : "text-white/40 hover:text-white/75 hover:bg-white/5"
+                    }`}
+                >
+                  <Icon className={`w-3.5 h-3.5 ${active ? "text-sky-400" : ""}`} />
+                  {label}
+                  {active && (
+                    <span className="absolute bottom-0 left-3 right-3 h-px bg-sky-400/60 rounded-full" />
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+
+          <div className="flex-1 md:hidden" />
+
+          {/* Right section */}
+          <div className="flex items-center gap-1.5 shrink-0">
+
+            {/* Admin icon */}
+            <button
+              onClick={() => navigate("/admin")}
+              title="Admin Analytics"
+              className={`w-8 h-8 rounded-lg flex items-center justify-center transition-all duration-150
+                ${location.startsWith("/admin")
+                  ? "bg-sky-500/20 text-sky-300 border border-sky-500/30"
+                  : "text-white/25 hover:text-white/60 hover:bg-white/6"}`}
+            >
+              <Shield className="w-3.5 h-3.5" />
+            </button>
+
+            {/* User section */}
+            {session ? (
+              <div className="flex items-center gap-1.5">
+                {session.plan && (
+                  <span className="hidden lg:flex items-center text-[9px] font-black uppercase tracking-widest text-amber-400 border border-amber-500/25 bg-amber-500/8 rounded-full px-2 py-0.5">
+                    {session.plan}
+                  </span>
+                )}
+                <div className="flex items-center gap-2 bg-white/5 border border-white/8 hover:border-white/15 rounded-xl pl-1 pr-2.5 py-1 transition group cursor-default">
+                  <div className="w-6 h-6 rounded-lg bg-gradient-to-br from-sky-500 to-blue-600 flex items-center justify-center shrink-0 shadow-sm">
+                    <span className="text-[9px] font-black text-white">{initials}</span>
+                  </div>
+                  <span className="text-xs font-semibold text-white/65 hidden sm:block max-w-[96px] truncate leading-none">
+                    {session.username}
+                  </span>
+                  <button
+                    onClick={signOut}
+                    title="Sign out"
+                    className="text-white/20 hover:text-rose-400 transition ml-0.5">
+                    <LogOut className="w-3 h-3" />
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                onClick={() => navigate("/counter")}
+                className="flex items-center gap-1.5 text-xs font-semibold text-sky-400/70 hover:text-sky-300 bg-sky-500/8 hover:bg-sky-500/15 border border-sky-500/20 hover:border-sky-500/35 rounded-xl px-3 py-1.5 transition"
+              >
+                <User className="w-3.5 h-3.5" />
+                <span className="hidden sm:block">Sign In</span>
+              </button>
+            )}
+
+            {/* Mobile menu toggle */}
+            <button
+              onClick={() => setMenuOpen(o => !o)}
+              className="md:hidden w-8 h-8 rounded-lg flex items-center justify-center text-white/30 hover:text-white/60 hover:bg-white/6 transition"
+            >
+              <div className="flex flex-col gap-1">
+                <span className={`block w-4 h-px bg-current transition-all ${menuOpen ? "rotate-45 translate-y-[5px]" : ""}`} />
+                <span className={`block w-4 h-px bg-current transition-all ${menuOpen ? "opacity-0" : ""}`} />
+                <span className={`block w-4 h-px bg-current transition-all ${menuOpen ? "-rotate-45 -translate-y-[5px]" : ""}`} />
+              </div>
+            </button>
+          </div>
+        </div>
       </div>
+
+      {/* Mobile dropdown */}
+      {menuOpen && (
+        <div className="md:hidden bg-[#060d1c]/98 border-b border-white/8 px-4 py-3 flex flex-col gap-1">
+          {NAV_LINKS.map(({ path, label, icon: Icon }) => {
+            const active = location.startsWith(path);
+            return (
+              <button
+                key={path}
+                onClick={() => { navigate(path); setMenuOpen(false); }}
+                className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-semibold text-left transition
+                  ${active ? "bg-white/8 text-white" : "text-white/50 hover:bg-white/5 hover:text-white/80"}`}
+              >
+                <Icon className={`w-4 h-4 ${active ? "text-sky-400" : "text-white/30"}`} />
+                {label}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Active page accent line */}
+      {!isHome && (
+        <div className="h-px bg-gradient-to-r from-transparent via-sky-500/30 to-transparent" />
+      )}
     </div>
   );
 }
@@ -424,7 +489,7 @@ function Router() {
       <AnnouncementBanner />
       <Switch>
         <Route path="/" component={PortalHome} />
-        <Route path="/time-zones" component={Home} />
+        <Route path="/time-zones" component={HomePage} />
         <Route path="/queue" component={CallQueue} />
         <Route path="/counter" component={CallCounter} />
         <Route path="/leaderboard" component={Leaderboard} />
