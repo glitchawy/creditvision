@@ -14,7 +14,7 @@ const SESSION_KEY    = "counter-session-v1";
 
 /* ─── Types ─────────────────────────────────────────────────── */
 type Plan = "RMS" | "Kuber" | "Both";
-interface Session { id: string; username: string; plan: Plan; }
+interface Session { id: string; username: string; plan: Plan; token?: string; }
 interface TalkEntry { id: string; seconds: number; loggedAt: string; }
 interface TodayStats { callCount: number; talkSeconds: number; }
 interface DayRecord  { date: string; callCount: number; talkSeconds: number; }

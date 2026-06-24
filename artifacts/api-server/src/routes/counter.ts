@@ -4,6 +4,7 @@ import { eq, and, desc } from "drizzle-orm";
 import { scrypt, timingSafeEqual } from "crypto";
 import { promisify } from "util";
 import bcrypt from "bcryptjs";
+import { signAgentToken } from "../lib/require-agent-auth.js";
 import {
   db,
   counterUsersTable,
@@ -204,7 +205,8 @@ router.post("/counter/login", async (req, res) => {
   if (!user) { res.status(401).json({ error: "Invalid username or password" }); return; }
   const ok = await verifyPassword(password, user.passwordHash);
   if (!ok) { res.status(401).json({ error: "Invalid username or password" }); return; }
-  res.json({ id: user.id, username: user.username, plan: user.plan });
+  const token = signAgentToken({ sub: user.id, username: user.username });
+  res.json({ id: user.id, username: user.username, plan: user.plan, token });
 });
 
 /* ─── Daily stats ────────────────────────────────────────────── */

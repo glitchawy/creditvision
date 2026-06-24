@@ -1,10 +1,20 @@
 import { Router } from "express";
+import rateLimit from "express-rate-limit";
 import { openai } from "@workspace/integrations-openai-ai-server";
 import { logger } from "../lib/logger.js";
+import { requireAgentAuth } from "../lib/require-agent-auth.js";
 
 const router = Router();
 
-router.post("/summarize", async (req, res) => {
+const aiRateLimit = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Too many requests, please try again later" },
+});
+
+router.post("/summarize", requireAgentAuth, aiRateLimit, async (req, res) => {
   const { you, customer, language } = req.body as { you?: string; customer?: string; language?: string };
 
   if (!you && !customer) {

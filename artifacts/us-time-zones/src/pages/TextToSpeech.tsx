@@ -35,6 +35,15 @@ interface Track { id: string; name: string; url: string; type: string; }
 const SCRIPTS_STORAGE_KEY = "tts-saved-scripts";
 interface SavedScript { id: string; name: string; text: string; }
 
+function getStoredAgentToken(): string | null {
+  try {
+    const raw = localStorage.getItem("counter-session-v1");
+    if (!raw) return null;
+    const s = JSON.parse(raw) as { token?: string };
+    return s?.token ?? null;
+  } catch { return null; }
+}
+
 /* ── Paste & Summarize — standalone section ─────────────────────── */
 function PasteSummarize() {
   const [text, setText]           = useState("");
@@ -69,10 +78,14 @@ function PasteSummarize() {
   async function handleSummarize() {
     if (!text.trim()) return;
     setResult(""); setError(""); setLoading(true);
+    const token = getStoredAgentToken();
     try {
       const res = await fetch("/api/summarize", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { "Authorization": `Bearer ${token}` } : {}),
+        },
         body: JSON.stringify({ you: text, customer: "" }),
       });
       const data = await res.json() as { summary?: string; error?: string };
@@ -277,10 +290,14 @@ export default function SpeechTools() {
   async function fetchSummary(you: string, cx: string, language: "en" | "es" = "en") {
     if (!you.trim() && !cx.trim()) return;
     setSummary(""); setSummaryError(""); setSummaryLoading(true);
+    const token = getStoredAgentToken();
     try {
       const res = await fetch("/api/summarize", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { "Authorization": `Bearer ${token}` } : {}),
+        },
         body: JSON.stringify({ you, customer: cx, language }),
       });
       const data = await res.json() as { summary?: string; error?: string };

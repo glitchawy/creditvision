@@ -1,8 +1,18 @@
 import { Router } from "express";
+import rateLimit from "express-rate-limit";
 import { openai } from "@workspace/integrations-openai-ai-server";
 import { logger } from "../lib/logger.js";
+import { requireAgentAuth } from "../lib/require-agent-auth.js";
 
 const router = Router();
+
+const aiRateLimit = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Too many requests, please try again later" },
+});
 
 const COMMON_OBJECTIONS: Record<string, string> = {
   "too expensive": "Acknowledge the concern, highlight the savings vs current minimums, and explain the program cost is a fraction of what they'd pay in interest.",
@@ -12,7 +22,7 @@ const COMMON_OBJECTIONS: Record<string, string> = {
   "already working": "Affirm their effort, then ask how the current plan is working and when they expect to be debt-free.",
 };
 
-router.post("/objection-handle", async (req, res) => {
+router.post("/objection-handle", requireAgentAuth, aiRateLimit, async (req, res) => {
   const { customerStatement, context } = req.body as { customerStatement?: string; context?: string };
   if (!customerStatement?.trim()) { res.status(400).json({ error: "customerStatement required" }); return; }
 

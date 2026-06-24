@@ -1,8 +1,18 @@
 import { Router } from "express";
+import rateLimit from "express-rate-limit";
 import { openai } from "@workspace/integrations-openai-ai-server";
 import { logger } from "../lib/logger.js";
+import { requireAgentAuth } from "../lib/require-agent-auth.js";
 
 const router = Router();
+
+const aiRateLimit = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Too many requests, please try again later" },
+});
 
 const SYSTEM_PROMPT = `You are an expert enrollment compliance assistant for a debt settlement company.
 You help agents verify whether enrollments are compliant and answer questions about enrollment guidelines.
@@ -65,7 +75,7 @@ INSTRUCTIONS:
 - Be direct — agents need quick, actionable answers during live enrollments
 - If context snippets are provided, prioritize them in your answer`;
 
-router.post("/knowledge/ask", async (req, res) => {
+router.post("/knowledge/ask", requireAgentAuth, aiRateLimit, async (req, res) => {
   const { question, context, backend, imageBase64, imageMimeType, images } = req.body as {
     question?: string;
     context?: string[];

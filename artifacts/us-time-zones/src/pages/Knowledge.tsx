@@ -871,9 +871,13 @@ function AIAssistantTab() {
     setMessages(prev => [...prev, userMsg, assistantMsg]);
 
     try {
+      const token = getStoredAgentToken();
       const resp = await fetch("/api/knowledge/ask", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { "Authorization": `Bearer ${token}` } : {}),
+        },
         body: JSON.stringify({
           question,
           context: snippets,
@@ -1415,6 +1419,15 @@ function HistoryTab() {
 /* ══════════════════════════════════════════════════════════════════
    OBJECTION HANDLER TAB
 ══════════════════════════════════════════════════════════════════ */
+function getStoredAgentToken(): string | null {
+  try {
+    const raw = localStorage.getItem("counter-session-v1");
+    if (!raw) return null;
+    const s = JSON.parse(raw) as { token?: string };
+    return s?.token ?? null;
+  } catch { return null; }
+}
+
 const QUICK_OBJECTIONS = [
   "I can't afford the fees",
   "I need to think about it",
@@ -1437,10 +1450,14 @@ function ObjectionTab() {
   async function handleSubmit(statement: string) {
     if (!statement.trim()) return;
     setLoading(true); setError(""); setResponse(null);
+    const token = getStoredAgentToken();
     try {
       const r = await fetch("/api/objection-handle", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { "Authorization": `Bearer ${token}` } : {}),
+        },
         body: JSON.stringify({ customerStatement: statement.trim(), context: context.trim() || undefined }),
       });
       const d = await r.json();
