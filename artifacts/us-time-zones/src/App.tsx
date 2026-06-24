@@ -365,11 +365,16 @@ function KnowledgeSubNav() {
 
 /* ── Nav config ─────────────────────────────────────────────── */
 const NAV_LINKS = [
-  { path: "/time-zones",   label: "Time Zones",   icon: Clock       },
-  { path: "/counter",      label: "Counter",      icon: BarChart2   },
-  { path: "/enrollments",  label: "Enrollments",  icon: DollarSign  },
-  { path: "/leaderboard",  label: "Leaderboard",  icon: Trophy      },
-  { path: "/knowledge",    label: "Knowledge",    icon: BookOpen    },
+  { path: "/time-zones",          label: "Time Zones",  icon: Clock         },
+  { path: "/counter",             label: "Counter",     icon: BarChart2     },
+  { path: "/enrollments",         label: "Enrollments", icon: DollarSign    },
+  { path: "/leaderboard",         label: "Leaderboard", icon: Trophy        },
+  { path: "/knowledge/book",      label: "Book",        icon: BookOpen      },
+  { path: "/knowledge/search",    label: "Search",      icon: Search        },
+  { path: "/knowledge/verify",    label: "Verify",      icon: ClipboardCheck},
+  { path: "/knowledge/ai",        label: "AI Chat",     icon: MessageCircle },
+  { path: "/knowledge/objection", label: "Objections",  icon: Zap           },
+  { path: "/knowledge/history",   label: "History",     icon: History       },
 ];
 
 /* ── Navigation ──────────────────────────────────────────────── */
