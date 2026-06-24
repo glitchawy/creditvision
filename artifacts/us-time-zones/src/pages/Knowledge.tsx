@@ -773,14 +773,35 @@ function AIAssistantTab() {
     } catch { /* */ }
   }, [messages]);
 
+  function resizeImage(dataUrl: string, maxPx = 1568): Promise<string> {
+    return new Promise(resolve => {
+      const img = new Image();
+      img.onload = () => {
+        const { width, height } = img;
+        const scale = Math.min(1, maxPx / Math.max(width, height));
+        const w = Math.round(width * scale);
+        const h = Math.round(height * scale);
+        const canvas = document.createElement("canvas");
+        canvas.width = w; canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) { resolve(dataUrl); return; }
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL("image/jpeg", 0.88));
+      };
+      img.onerror = () => resolve(dataUrl);
+      img.src = dataUrl;
+    });
+  }
+
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
     if (!file.type.startsWith("image/")) return;
     const reader = new FileReader();
-    reader.onload = ev => {
-      setPendingImages(prev => prev.length < 3 ? [...prev, ev.target?.result as string] : prev);
-      setPendingMimes(prev => prev.length < 3 ? [...prev, file.type] : prev);
+    reader.onload = async ev => {
+      const resized = await resizeImage(ev.target?.result as string);
+      setPendingImages(prev => prev.length < 3 ? [...prev, resized] : prev);
+      setPendingMimes(prev => prev.length < 3 ? [...prev, "image/jpeg"] : prev);
     };
     reader.readAsDataURL(file);
     e.target.value = "";
@@ -794,9 +815,10 @@ function AIAssistantTab() {
     const file = imageItem.getAsFile();
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = ev => {
-      setPendingImages(prev => prev.length < 3 ? [...prev, ev.target?.result as string] : prev);
-      setPendingMimes(prev => prev.length < 3 ? [...prev, imageItem.type] : prev);
+    reader.onload = async ev => {
+      const resized = await resizeImage(ev.target?.result as string);
+      setPendingImages(prev => prev.length < 3 ? [...prev, resized] : prev);
+      setPendingMimes(prev => prev.length < 3 ? [...prev, "image/jpeg"] : prev);
     };
     reader.readAsDataURL(file);
   }
