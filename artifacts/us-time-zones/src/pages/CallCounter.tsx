@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import { useLocation } from "wouter";
 import {
   Phone, Plus, Clock, Target, Trash2, TrendingUp,
   LogIn, UserPlus, LogOut, History, ChevronDown, ChevronUp, ChevronLeft, ChevronRight,
@@ -23,12 +24,12 @@ interface Enrollment {
 }
 interface RmsBonus {
   enrolledDollarBonus: number; perDealBonus: number; dealCountBonus: number;
-  pushBonus: number; total: number; eligible: boolean; monthlyMet: boolean; todayActivityMet: boolean;
+  pushBonus: number; total: number; eligible: boolean; monthlyMet: boolean;
 }
 interface KuberBonus {
   conversionRate: number; perEnrollmentRate: number; conversionBonus: number;
   volumeBonus: number; acceleratorBonus: number; pushBonus: number;
-  total: number; eligible: boolean; monthlyMet: boolean; todayActivityMet: boolean;
+  total: number; eligible: boolean; monthlyMet: boolean;
 }
 interface EnrollmentSummary {
   enrollments: Enrollment[];
@@ -244,8 +245,8 @@ function Ring({ pct, size = 120, stroke = 10, color }: { pct: number; size?: num
 }
 
 /* ─── Bonus breakdown card ───────────────────────────────────── */
-function BonusPlanSection({ label, color, eligible, monthlyMet, todayActivityMet, rows, total, egpRate, children }: {
-  label: string; color: string; eligible: boolean; monthlyMet: boolean; todayActivityMet: boolean;
+function BonusPlanSection({ label, color, eligible, monthlyMet, rows, total, egpRate, children }: {
+  label: string; color: string; eligible: boolean; monthlyMet: boolean;
   rows: { label: string; amount: number }[]; total: number; egpRate: number | null; children?: React.ReactNode;
 }) {
   return (
@@ -261,15 +262,6 @@ function BonusPlanSection({ label, color, eligible, monthlyMet, todayActivityMet
       <div className={`flex flex-wrap gap-3 rounded-lg px-3 py-2 border text-xs ${monthlyMet ? "bg-green-900/15 border-green-500/20" : "bg-white/4 border-white/6"}`}>
         <span className={`text-[10px] font-bold uppercase tracking-wider w-full ${monthlyMet ? "text-green-400/60" : "text-white/25"}`}>Monthly requirements</span>
         {children}
-      </div>
-      {/* Daily gate */}
-      <div className={`flex gap-4 rounded-lg px-3 py-2 border text-xs ${todayActivityMet ? "bg-green-900/15 border-green-500/20" : "bg-amber-900/10 border-amber-500/20"}`}>
-        <span className={`flex items-center gap-1 font-semibold ${todayActivityMet ? "text-green-400" : "text-amber-300/80"}`}>
-          <Phone className="w-3 h-3" /> 100 calls
-        </span>
-        <span className={`flex items-center gap-1 font-semibold ${todayActivityMet ? "text-green-400" : "text-amber-300/80"}`}>
-          <Clock className="w-3 h-3" /> 2.5h talk
-        </span>
       </div>
       {/* Line items */}
       {rows.length > 0 ? (
@@ -346,7 +338,7 @@ function BonusCard({ summary, competitionBonusCents = 0, egpRate = null, egpUpda
       {rmsBonus && (
         <BonusPlanSection
           label="RMS Plan" color="bg-sky-500/15 text-sky-300"
-          eligible={rmsBonus.eligible} monthlyMet={rmsBonus.monthlyMet} todayActivityMet={rmsBonus.todayActivityMet}
+          eligible={rmsBonus.eligible} monthlyMet={rmsBonus.monthlyMet}
           rows={rmsRows} total={rmsBonus.total} egpRate={egpRate}
         >
           <span className={`flex items-center gap-1 font-semibold ${totalDebtCents >= 2500000 ? "text-green-400" : "text-white/40"}`}>
@@ -364,7 +356,7 @@ function BonusCard({ summary, competitionBonusCents = 0, egpRate = null, egpUpda
       {kuberBonus && (
         <BonusPlanSection
           label="Kuber Plan" color="bg-violet-500/15 text-violet-300"
-          eligible={kuberBonus.eligible} monthlyMet={kuberBonus.monthlyMet} todayActivityMet={kuberBonus.todayActivityMet}
+          eligible={kuberBonus.eligible} monthlyMet={kuberBonus.monthlyMet}
           rows={kuberRows} total={kuberBonus.total} egpRate={egpRate}
         >
           <span className={`flex items-center gap-1 font-semibold ${kuberBonus.conversionRate >= 10 ? "text-violet-300" : "text-white/35"}`}>
@@ -701,7 +693,7 @@ function GoalPanel({ today, enrollSummary, session }: { today: TodayStats; enrol
     { done: kuberCount > 0, label: "At least 1 Kuber enrollment",   detail: "Log enrollments below", urgent: false },
   ];
 
-  const allGoals  = [...dailyGoals, ...monthlyGoals];
+  const allGoals  = [...monthlyGoals];
   const doneCount = allGoals.filter((g) => g.done).length;
   const allDone   = doneCount === allGoals.length;
 
@@ -741,16 +733,6 @@ function GoalPanel({ today, enrollSummary, session }: { today: TodayStats; enrol
           </div>
         </div>
       )}
-
-      {/* Daily activity */}
-      <div>
-        <div className="text-[10px] font-bold text-white/25 uppercase tracking-widest mb-2.5 flex items-center gap-1.5">
-          <Phone className="w-3 h-3" /> Daily Activity
-        </div>
-        <div className="flex flex-col gap-2">
-          {dailyGoals.map((g) => <GoalItem key={g.label} {...g} />)}
-        </div>
-      </div>
 
       {/* Monthly eligibility */}
       <div>
@@ -1281,6 +1263,8 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
 
   const isKuber    = session.plan === "Kuber" || session.plan === "Both";
   const isPastMonth = selectedMonth !== currentMonth();
+  const [location, navigate] = useLocation();
+  const view: "counter" | "enrollments" = location.startsWith("/enrollments") ? "enrollments" : "counter";
 
   const loadEnrollments = useCallback(() => {
     apiGet(`/counter/users/${session.id}/enrollments?month=${selectedMonth}`).then(setEnrollSummary).catch(() => {});
@@ -1561,7 +1545,7 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
         <div className="flex items-center justify-between flex-wrap gap-3">
           <div>
             <h1 className="text-2xl font-extrabold tracking-tight">
-              Call Counter {syncing && <span className="ml-2 text-xs font-normal text-white/30 align-middle">saving…</span>}
+              {view === "enrollments" ? "Enrollments" : "Call Counter"}{syncing && <span className="ml-2 text-xs font-normal text-white/30 align-middle"> saving…</span>}
             </h1>
             <p className="text-white/35 text-sm mt-0.5 flex items-center flex-wrap gap-1.5">
               {new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}
@@ -1738,10 +1722,23 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
           </div>
         )}
 
+        {/* View switcher */}
+        <div className="flex items-center gap-1 bg-white/5 rounded-xl p-1 w-fit">
+          <button onClick={() => navigate("/counter")}
+            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition ${view === "counter" ? "bg-[#0d1b30] text-white shadow border border-white/8" : "text-white/35 hover:text-white/60"}`}>
+            <Phone className="w-3.5 h-3.5" /> Call Counter
+          </button>
+          <button onClick={() => navigate("/enrollments")}
+            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition ${view === "enrollments" ? "bg-[#0d1b30] text-white shadow border border-white/8" : "text-white/35 hover:text-white/60"}`}>
+            <DollarSign className="w-3.5 h-3.5" /> Enrollments
+          </button>
+        </div>
+
         {/* Two-column: main content + sticky goal sidebar */}
         <div className="grid grid-cols-1 xl:grid-cols-[1fr_300px] gap-6 items-start">
         <div className="flex flex-col gap-8">
 
+        {view === "counter" && (<>
         {/* ── Section 1: Call & Talk time side-by-side ─────────── */}
         <div className="grid grid-cols-2 gap-4">
           {/* Calls card */}
@@ -1923,7 +1920,9 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
           )}
         </section>
         )}
+        </>)}
 
+        {view === "enrollments" && (<>
         {/* ── Section 3: Enrollment tracker ────────────────────── */}
         <section className="bg-[#0d1b30] border border-white/8 rounded-2xl p-6 flex flex-col gap-5">
           <div className="flex items-center justify-between">
@@ -2101,7 +2100,9 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
 
         {/* ── Section 4c: Bonus structure reference ─────────────── */}
         <BonusStructureCard plan={session.plan} />
+        </>)}
 
+        {view === "counter" && (<>
         {/* ── Section 5: Daily history ──────────────────────────── */}
         {history.length > 0 && (
           <section className="bg-[#0d1b30] border border-white/8 rounded-2xl p-6 flex flex-col gap-4">
@@ -2142,6 +2143,7 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
             )}
           </section>
         )}
+        </>)}
 
         </div>{/* end main column */}
 

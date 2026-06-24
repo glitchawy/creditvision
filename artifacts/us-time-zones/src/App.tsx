@@ -16,7 +16,7 @@ import Callbacks from "@/pages/Callbacks";
 import Trainer from "@/pages/Trainer";
 import {
   Shield, BookMarked, X, ChevronRight, LogOut, User,
-  Bot, Send, Loader2, Clock, BarChart2, Trophy, BookOpen, Home,
+  Bot, Send, Loader2, Clock, BarChart2, Trophy, BookOpen, Home, DollarSign,
 } from "lucide-react";
 
 const queryClient = new QueryClient();
@@ -320,10 +320,11 @@ function QuickRefPanel() {
 
 /* ── Nav config ─────────────────────────────────────────────── */
 const NAV_LINKS = [
-  { path: "/time-zones",  label: "Time Zones",  icon: Clock    },
-  { path: "/counter",     label: "Counter",     icon: BarChart2 },
-  { path: "/leaderboard", label: "Leaderboard", icon: Trophy   },
-  { path: "/knowledge",   label: "Knowledge",   icon: BookOpen },
+  { path: "/time-zones",   label: "Time Zones",   icon: Clock       },
+  { path: "/counter",      label: "Counter",      icon: BarChart2   },
+  { path: "/enrollments",  label: "Enrollments",  icon: DollarSign  },
+  { path: "/leaderboard",  label: "Leaderboard",  icon: Trophy      },
+  { path: "/knowledge",    label: "Knowledge",    icon: BookOpen    },
 ];
 
 /* ── Navigation ──────────────────────────────────────────────── */
@@ -492,9 +493,11 @@ function Router() {
         <Route path="/time-zones" component={HomePage} />
         <Route path="/queue" component={CallQueue} />
         <Route path="/counter" component={CallCounter} />
+        <Route path="/enrollments" component={CallCounter} />
         <Route path="/leaderboard" component={Leaderboard} />
         <Route path="/tts" component={TextToSpeech} />
         <Route path="/knowledge" component={Knowledge} />
+        <Route path="/knowledge/:section" component={Knowledge} />
         <Route path="/callbacks" component={Callbacks} />
         <Route path="/trainer" component={Trainer} />
         <Route path="/admin" component={Admin} />

@@ -1,4 +1,5 @@
 import { useState, useMemo, useRef, useEffect, useCallback, type ReactElement } from "react";
+import { useParams, useLocation } from "wouter";
 import {
   BookOpen, Search, ClipboardCheck, ChevronDown, ChevronUp,
   CheckCircle2, XCircle, AlertCircle, RotateCcw, ArrowRight,
@@ -1545,63 +1546,100 @@ function ObjectionTab() {
 }
 
 /* ══════════════════════════════════════════════════════════════════
-   MAIN PAGE
+   MAIN PAGE — URL-routed
 ══════════════════════════════════════════════════════════════════ */
 type Tab = "knowledge" | "search" | "verify" | "ai" | "history" | "objection";
 
+const SECTION_CONFIG: { id: Tab; label: string; icon: typeof BookOpen; desc: string }[] = [
+  { id: "knowledge", label: "Book of Knowledge",  icon: BookOpen,       desc: "Enrollment guidelines for Level Debt, Pinnacle Legal, and Arnold & Smith" },
+  { id: "search",    label: "Search",              icon: Search,         desc: "Search across all knowledge articles and guidelines" },
+  { id: "verify",    label: "Verify Enrollment",   icon: ClipboardCheck, desc: "Step-by-step enrollment verification checklist" },
+  { id: "ai",        label: "AI Assistant",         icon: MessageCircle,  desc: "Ask the AI any enrollment or compliance question" },
+  { id: "objection", label: "Objection Handler",   icon: Zap,            desc: "AI-powered responses to common call objections" },
+  { id: "history",   label: "History",              icon: History,        desc: "Browse past verification submissions and chat history" },
+];
+
 export default function Knowledge() {
-  const [tab, setTab] = useState<Tab>("knowledge");
+  const params = useParams<{ section?: string }>();
+  const [, navigate] = useLocation();
+  const section = params.section as Tab | undefined;
 
-  const tabs: { id: Tab; label: string; icon: typeof BookOpen; shortLabel: string }[] = [
-    { id: "knowledge", label: "Book of Knowledge", icon: BookOpen,       shortLabel: "Docs"      },
-    { id: "search",    label: "Search",             icon: Search,         shortLabel: "Search"    },
-    { id: "verify",    label: "Verify Enrollment",  icon: ClipboardCheck, shortLabel: "Verify"    },
-    { id: "ai",        label: "AI Assistant",        icon: MessageCircle,  shortLabel: "AI"        },
-    { id: "objection", label: "Objection Handler",  icon: Zap,            shortLabel: "Objections"},
-    { id: "history",   label: "History",             icon: History,        shortLabel: "History"   },
-  ];
+  if (section) {
+    const config = SECTION_CONFIG.find(s => s.id === section);
+    const Icon = config?.icon ?? BookOpen;
+    return (
+      <div className="min-h-screen bg-[#070e1a] text-white">
+        <div className="max-w-4xl mx-auto px-4 py-10 flex flex-col gap-8">
 
+          {/* Breadcrumb */}
+          <div className="flex items-center gap-2 text-sm">
+            <button onClick={() => navigate("/knowledge")}
+              className="flex items-center gap-1.5 text-white/40 hover:text-emerald-400 transition font-medium">
+              <ArrowLeft className="w-3.5 h-3.5" /> Knowledge Hub
+            </button>
+            <span className="text-white/15">/</span>
+            <div className="flex items-center gap-1.5 text-white/70">
+              <Icon className="w-3.5 h-3.5 text-emerald-400" />
+              <span className="font-semibold">{config?.label}</span>
+            </div>
+          </div>
+
+          {/* Content */}
+          {section === "knowledge" && <KnowledgeBook />}
+          {section === "search"    && <SearchTab />}
+          {section === "verify"    && <VerifyTab />}
+          {section === "ai"        && <AIAssistantTab />}
+          {section === "objection" && <ObjectionTab />}
+          {section === "history"   && <HistoryTab />}
+          {!SECTION_CONFIG.find(s => s.id === section) && (
+            <div className="text-center text-white/30 py-12">Section not found.</div>
+          )}
+
+        </div>
+      </div>
+    );
+  }
+
+  /* ── Hub page ──────────────────────────────────────────────── */
   return (
     <div className="min-h-screen bg-[#070e1a] text-white">
       <div className="max-w-4xl mx-auto px-4 py-10 flex flex-col gap-8">
 
-        {/* Page header */}
-        <div className="flex flex-col gap-1">
-          <div className="flex items-center gap-2">
-            <BookOpen className="w-5 h-5 text-emerald-400" />
-            <h1 className="text-xl font-bold text-white">Book of Knowledge</h1>
+        <div className="flex flex-col gap-1.5">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center">
+              <BookOpen className="w-5 h-5 text-emerald-400" />
+            </div>
+            <h1 className="text-2xl font-extrabold text-white tracking-tight">Knowledge Hub</h1>
           </div>
-          <p className="text-sm text-white/35">Enrollment guidelines for Level Debt, Pinnacle Legal, and Arnold &amp; Smith</p>
+          <p className="text-sm text-white/35 ml-0.5">Enrollment tools, guidelines, and AI-powered assistance</p>
         </div>
 
-        {/* Tab bar */}
-        <div className="flex items-center bg-white/5 rounded-2xl p-1 gap-1">
-          {tabs.map(({ id, label, icon: Icon, shortLabel }) => (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {SECTION_CONFIG.map(({ id, label, icon: Icon, desc }) => (
             <button
               key={id}
-              onClick={() => setTab(id)}
-              className={`flex-1 flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
-                tab === id
-                  ? id === "ai"
-                    ? "bg-violet-600/20 border border-violet-500/30 text-violet-200 shadow"
-                    : "bg-[#0d1b30] text-white shadow border border-white/8"
-                  : "text-white/35 hover:text-white/70"
-              }`}
+              onClick={() => navigate(`/knowledge/${id}`)}
+              className="group text-left bg-[#0d1b30] border border-white/8 rounded-2xl p-5 hover:border-emerald-500/30 hover:bg-[#0f2035] transition-all flex flex-col gap-3"
             >
-              <Icon className={`w-4 h-4 ${tab === id && id === "ai" ? "text-violet-400" : ""}`} />
-              <span className="hidden sm:inline">{label}</span>
-              <span className="sm:hidden">{shortLabel}</span>
+              <div className={`w-10 h-10 rounded-xl flex items-center justify-center border ${
+                id === "ai" || id === "objection"
+                  ? "bg-violet-500/10 border-violet-500/15"
+                  : "bg-emerald-500/10 border-emerald-500/15"
+              }`}>
+                <Icon className={`w-5 h-5 ${id === "ai" || id === "objection" ? "text-violet-400" : "text-emerald-400"}`} />
+              </div>
+              <div className="flex flex-col gap-1">
+                <h3 className="font-bold text-white text-sm">{label}</h3>
+                <p className="text-white/40 text-xs leading-relaxed">{desc}</p>
+              </div>
+              <div className="flex items-center gap-1 text-white/20 group-hover:text-emerald-400/60 transition mt-auto">
+                <ArrowRight className="w-3.5 h-3.5" />
+                <span className="text-xs font-semibold">Open</span>
+              </div>
             </button>
           ))}
         </div>
-
-        {/* Tab content */}
-        {tab === "knowledge" && <KnowledgeBook />}
-        {tab === "search"    && <SearchTab />}
-        {tab === "verify"    && <VerifyTab />}
-        {tab === "ai"        && <AIAssistantTab />}
-        {tab === "objection" && <ObjectionTab />}
-        {tab === "history"   && <HistoryTab />}
 
       </div>
     </div>
