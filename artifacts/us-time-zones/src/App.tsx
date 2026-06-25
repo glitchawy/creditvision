@@ -14,10 +14,13 @@ import Knowledge from "@/pages/Knowledge";
 import Admin from "@/pages/Admin";
 import Callbacks from "@/pages/Callbacks";
 import Trainer from "@/pages/Trainer";
+import Coaching from "@/pages/Coaching";
+import Briefing from "@/pages/Briefing";
 import {
   Shield, BookMarked, X, ChevronRight, LogOut, User,
   Bot, Send, Loader2, Clock, BarChart2, Trophy, BookOpen, Home, DollarSign,
   Search, ClipboardCheck, MessageCircle, Zap, History, Lock, Eye, EyeOff,
+  ClipboardList, Monitor, FileText,
 } from "lucide-react";
 
 const queryClient = new QueryClient();
@@ -506,10 +509,13 @@ const NAV_LINKS = [
   { path: "/leaderboard",         label: "Leaderboard", icon: Trophy        },
   { path: "/knowledge/book",      label: "Book",        icon: BookOpen      },
   { path: "/knowledge/search",    label: "Search",      icon: Search        },
+  { path: "/knowledge/script",    label: "Script",      icon: FileText      },
   { path: "/knowledge/verify",    label: "Verify",      icon: ClipboardCheck},
   { path: "/knowledge/ai",        label: "AI Chat",     icon: MessageCircle },
   { path: "/knowledge/objection", label: "Objections",  icon: Zap           },
   { path: "/knowledge/history",   label: "History",     icon: History       },
+  { path: "/coaching",            label: "Coaching",    icon: ClipboardList },
+  { path: "/briefing",            label: "Briefing",    icon: Monitor       },
 ];
 
 /* ── Navigation ──────────────────────────────────────────────── */
@@ -676,10 +682,11 @@ function TopBar() {
 
 function Router() {
   const [location] = useLocation();
+  const isBriefing = location === "/briefing";
   return (
     <>
-      <TopBar />
-      <AnnouncementBanner />
+      {!isBriefing && <TopBar />}
+      {!isBriefing && <AnnouncementBanner />}
       <Switch>
         <Route path="/" component={PortalHome} />
         <Route path="/time-zones" component={HomePage} />
@@ -693,10 +700,12 @@ function Router() {
         <Route path="/callbacks" component={Callbacks} />
         <Route path="/trainer" component={Trainer} />
         <Route path="/admin" component={Admin} />
+        <Route path="/coaching" component={Coaching} />
+        <Route path="/briefing" component={Briefing} />
         <Route component={NotFound} />
       </Switch>
-      <AIChatPanel />
-      <QuickRefPanel />
+      {!isBriefing && <AIChatPanel />}
+      {!isBriefing && <QuickRefPanel />}
     </>
   );
 }

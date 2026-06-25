@@ -5,7 +5,7 @@ import {
   CheckCircle2, XCircle, AlertCircle, RotateCcw, ArrowRight, ArrowLeft,
   Info, X, MessageCircle, Send, Bot, Loader2, Sparkles,
   History, RefreshCw, User, Users, ChevronRight, ImagePlus, Copy, Check,
-  Zap,
+  Zap, FileText,
 } from "lucide-react";
 import {
   backends, buildSearchIndex,
@@ -1566,9 +1566,232 @@ function ObjectionTab() {
 }
 
 /* ══════════════════════════════════════════════════════════════════
+   TAB 7 — Script / Talk Track
+══════════════════════════════════════════════════════════════════ */
+const SCRIPT_STAGES = [
+  {
+    id: "opening" as const, label: "1 · Opening", color: "sky",
+    content: [
+      {
+        title: "Cold Call Opening", icon: "📞",
+        script: `"Hi, may I speak with [Client Name]?\n\nGreat, [Client Name], this is [Your Name] with [Company]. We work with people dealing with high-interest credit cards or personal loans and help them find a structured path out. I wanted to take two minutes to see if what we do might make sense for your situation — is now a good time?"`,
+        tips: ["Sound natural, not scripted", "Pause and let them confirm before continuing", "If voicemail: brief message with your direct callback number"],
+      },
+      {
+        title: "Warm Transfer Opening", icon: "🔁",
+        script: `"Hi [Client Name], thanks for holding — this is [Your Name], a senior debt specialist. My colleague mentioned you wanted to learn more about getting relief on your balances. Before I walk you through what we do, I just need to verify a couple of quick things — does that work?"`,
+        tips: ["Reference the transfer agent by name if possible", "Start qualifying immediately — don't re-pitch from zero"],
+      },
+    ],
+  },
+  {
+    id: "qualify-hardship" as const, label: "2 · Hardship", color: "amber",
+    content: [
+      {
+        title: "Hardship Assessment", icon: "🔍",
+        script: `"Before I get into what we offer, I want to understand your situation. Are you currently finding it difficult to keep up with your monthly minimum payments?\n\nAnd has anything changed recently — job loss, a pay cut, a medical situation — that's made things harder than they used to be?"`,
+        tips: [
+          "Listen for emotional cues — financial stress is personal",
+          "Document hardship type accurately: income reduction, job loss, medical, divorce",
+          "Don't prompt a specific hardship — let them describe it naturally",
+          "If they're current, probe whether they're sacrificing other expenses to do so",
+        ],
+      },
+    ],
+  },
+  {
+    id: "qualify-debt" as const, label: "3 · Debt Profile", color: "violet",
+    content: [
+      {
+        title: "Debt Type & Amount", icon: "💳",
+        script: `"Can you walk me through the types of debt you're dealing with? I'm mainly looking at credit cards, personal loans, or medical bills — the kind not tied to your house or car.\n\nAnd roughly how much total do those balances add up to? Even a ballpark is fine."`,
+        tips: [
+          "Eligible: credit cards, personal loans, medical bills, private student loans, store cards",
+          "Ineligible: federal student loans, mortgage, auto loans, business debt, IRS/tax debt",
+          "Minimum to enroll: $7,500 in eligible unsecured debt",
+          "Don't disqualify quickly — probe for all eligible balances first",
+        ],
+      },
+      {
+        title: "Identity Verification", icon: "🪪",
+        script: `"Perfect. And just to pull up the right information on my end — can I grab your full legal name, date of birth, and the last four digits of your Social?"`,
+        tips: ["Required before discussing program specifics or quoting numbers", "Also collect state of residence for compliance purposes"],
+      },
+    ],
+  },
+  {
+    id: "pitch" as const, label: "4 · Pitch", color: "emerald",
+    content: [
+      {
+        title: "Program Overview", icon: "📋",
+        script: `"Based on what you've shared, you may qualify for our debt settlement program. Here's how it works: instead of continuing to pay minimums that mostly cover interest, you stop paying the creditors directly and start making a monthly deposit into your own dedicated savings account. Over 24–48 months, our negotiators work directly with your creditors to settle each balance — typically for significantly less than what you owe. At the end, your debt is resolved and you have a clear financial path forward."`,
+        tips: [
+          "Always give a timeline range — don't overpromise a specific month",
+          "Emphasize 'your own account' — it's not a loan, it's their money",
+          "Use 'resolve' not 'eliminate' or 'erase'",
+        ],
+      },
+      {
+        title: "Fee Disclosure (REQUIRED)", icon: "📣",
+        script: `"For our services, we charge a fee between 20 and 27 percent of the enrolled debt amount. This fee is only assessed after we successfully negotiate a settlement on each individual account. You pay nothing until we deliver results."`,
+        tips: [
+          "This disclosure is REQUIRED on every enrollment call",
+          "Performance-based fee — only charged after settlement",
+          "Do not quote a specific percentage until you know which plan applies",
+        ],
+      },
+    ],
+  },
+  {
+    id: "objections" as const, label: "5 · Objections", color: "rose",
+    content: [
+      {
+        title: '"I need to think about it"', icon: "🤔",
+        script: `"Absolutely — I want you to feel 100% comfortable. Can I ask, is there a specific concern giving you pause?\n\n[Address their concern]\n\nI completely understand. What I'd suggest is — let me walk you through one more piece so you have everything you need to make that decision. Would that be okay?"`,
+        tips: ["Always dig for the real objection — 'think about it' is rarely the real issue", "Guide them back by offering more information, not pressure"],
+      },
+      {
+        title: '"The fee is too high"', icon: "💰",
+        script: `"I hear you — and I want to put that in context. The fee is only on what we successfully settle, and we've typically helped clients resolve balances for 40–60 cents on the dollar. So even after our fee, most clients come out significantly ahead versus paying the debt in full. Does that math make sense?"`,
+        tips: ["Frame the fee relative to the savings", "Never negotiate the fee — explain the value instead"],
+      },
+      {
+        title: '"I don\'t want to hurt my credit"', icon: "📉",
+        script: `"That's a valid concern, and I won't sugarcoat it — your credit score is impacted during the program because you stop making payments to the creditors. But here's the bigger picture: if you're already struggling to make payments, your score is likely already under pressure. Most clients find that by the time they complete the program, they're in a much stronger financial position to start rebuilding — without the debt that was causing the strain in the first place."`,
+        tips: ["Be honest about the credit impact — don't hide it", "Frame recovery: temporary credit impact vs. long-term financial health"],
+      },
+      {
+        title: '"My debt isn\'t that high"', icon: "📊",
+        script: `"I understand — and the program works best for balances over $7,500. But before we rule it out — are you counting everything? Sometimes people forget store cards, medical bills, or personal loans that aren't on a credit card statement. What does the total look like if you add all of those in?"`,
+        tips: ["Re-qualify before disqualifying — people often underestimate their total", "Help them count balances they may have overlooked"],
+      },
+      {
+        title: '"I need to talk to my spouse"', icon: "👫",
+        script: `"Of course — big financial decisions should be made together. Is your spouse available right now? I'd be happy to walk you both through it at the same time so you have the same information. If not, when would be a good time for a three-way call?"`,
+        tips: ["Try to get both on the call — avoids second-hand information issues", "Always schedule a specific follow-up before ending the call"],
+      },
+      {
+        title: '"I already tried this before"', icon: "🔄",
+        script: `"Tell me more about that experience — I want to understand what happened so we don't put you in the same situation.\n\n[Listen carefully]\n\nI appreciate you sharing that. What we do differently is [specific differentiator]. A lot of clients who came to us after a frustrating experience elsewhere found this approach worked better because [reason]. Can I show you specifically how we handle that concern?"`,
+        tips: ["Don't dismiss their past experience — validate it first", "Ask specifically what went wrong, then differentiate on that exact point"],
+      },
+    ],
+  },
+  {
+    id: "close" as const, label: "6 · Close", color: "emerald",
+    content: [
+      {
+        title: "Verbal Authorization (REQUIRED)", icon: "✅",
+        script: `"Based on everything we've covered, it sounds like you're ready to move forward. I need to capture your verbal authorization to enroll you in the program.\n\nBy saying yes, you're confirming that you'd like to participate in our debt settlement program, that you understand the fee structure we discussed, and that you authorize our team to negotiate with your creditors on your behalf.\n\nDo you authorize enrollment?\n\n… And for our records — can you confirm your full name and today's date?"`,
+        tips: [
+          "This verbal authorization is REQUIRED — do not skip or shorten",
+          "Confirm full name + today's date clearly on the recording",
+          "Speak at a deliberate, unhurried pace during the authorization",
+          "If they hesitate, re-qualify — do not pressure through",
+        ],
+      },
+      {
+        title: "Next Steps & Wrap-Up", icon: "📅",
+        script: `"You're all set — welcome to the program. Here's what happens next: you'll receive a welcome email within [timeframe] with your client portal login and a summary of your enrolled accounts. Your first deposit of [amount] will be due on [date].\n\nIf anything comes up between now and then, here's my direct number: [number].\n\nDo you have any questions for me right now?"`,
+        tips: [
+          "Always end with an open question — catches last-minute concerns",
+          "Log the call disposition in CRM immediately after hanging up",
+          "Schedule any follow-up callbacks before closing the call",
+        ],
+      },
+    ],
+  },
+] as const;
+
+type StageId = typeof SCRIPT_STAGES[number]["id"];
+
+function KnowledgeScript() {
+  const [activeStage, setActiveStage] = useState<StageId>("opening");
+  const [expanded, setExpanded]       = useState<Set<string>>(new Set(["opening-0"]));
+  const [copied, setCopied]           = useState<string | null>(null);
+
+  const stage = SCRIPT_STAGES.find(s => s.id === activeStage) ?? SCRIPT_STAGES[0];
+
+  function toggle(key: string) {
+    setExpanded(prev => { const n = new Set(prev); n.has(key) ? n.delete(key) : n.add(key); return n; });
+  }
+
+  async function copyText(text: string, key: string) {
+    await navigator.clipboard.writeText(text.replace(/^"|"$/gm, "").trim());
+    setCopied(key); setTimeout(() => setCopied(null), 2000);
+  }
+
+  const COLOR: Record<string, { tab: string; block: string }> = {
+    sky:     { tab: "bg-sky-600/20 text-sky-300 border-sky-500/25",         block: "bg-sky-500/8 border-sky-500/15"       },
+    amber:   { tab: "bg-amber-600/20 text-amber-300 border-amber-500/25",   block: "bg-amber-500/8 border-amber-500/15"   },
+    violet:  { tab: "bg-violet-600/20 text-violet-300 border-violet-500/25", block: "bg-violet-500/8 border-violet-500/15" },
+    emerald: { tab: "bg-emerald-600/20 text-emerald-300 border-emerald-500/25", block: "bg-emerald-500/8 border-emerald-500/15" },
+    rose:    { tab: "bg-rose-600/20 text-rose-300 border-rose-500/25",       block: "bg-rose-500/8 border-rose-500/15"     },
+  };
+
+  return (
+    <div className="flex flex-col gap-5">
+      {/* Stage selector */}
+      <div className="flex flex-wrap gap-1.5">
+        {SCRIPT_STAGES.map(s => {
+          const c = COLOR[s.color];
+          return (
+            <button key={s.id} onClick={() => setActiveStage(s.id)}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition
+                ${activeStage === s.id ? c.tab : "bg-white/3 border-white/8 text-white/40 hover:text-white/65 hover:bg-white/6"}`}>
+              {s.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Stage content */}
+      <div className="flex flex-col gap-3">
+        {stage.content.map((block, i) => {
+          const key = `${activeStage}-${i}`;
+          const isOpen = expanded.has(key);
+          const c = COLOR[stage.color];
+          return (
+            <div key={key} className={`bg-[#0d1b30] border rounded-2xl overflow-hidden ${isOpen ? "border-white/15" : "border-white/8"}`}>
+              <button onClick={() => toggle(key)} className="w-full flex items-center gap-3 px-5 py-4 text-left">
+                <span className="text-xl shrink-0">{block.icon}</span>
+                <span className="flex-1 font-bold text-white text-sm">{block.title}</span>
+                <ChevronDown className={`w-4 h-4 text-white/20 transition-transform shrink-0 ${isOpen ? "rotate-180" : ""}`} />
+              </button>
+              {isOpen && (
+                <div className="border-t border-white/8 px-5 py-4 flex flex-col gap-4">
+                  <div className={`relative p-4 rounded-xl border ${c.block}`}>
+                    <p className="text-sm text-white/75 leading-relaxed whitespace-pre-line pr-14">{block.script}</p>
+                    <button onClick={() => void copyText(block.script, key)}
+                      className="absolute top-2 right-2 flex items-center gap-1 text-[10px] font-bold px-2 py-1 rounded-lg bg-white/8 text-white/40 hover:bg-white/15 hover:text-white transition">
+                      {copied === key ? <><Check className="w-3 h-3 text-emerald-400" /> Copied</> : <><Copy className="w-3 h-3" /> Copy</>}
+                    </button>
+                  </div>
+                  {block.tips.length > 0 && (
+                    <div className="flex flex-col gap-2">
+                      <p className="text-[10px] font-bold uppercase tracking-widest text-white/25">Agent Tips</p>
+                      {block.tips.map((tip, ti) => (
+                        <div key={ti} className="flex items-start gap-2 text-xs text-white/50">
+                          <span className="w-1 h-1 rounded-full bg-white/20 mt-1.5 shrink-0" />
+                          <span>{tip}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/* ══════════════════════════════════════════════════════════════════
    MAIN PAGE — URL-routed
 ══════════════════════════════════════════════════════════════════ */
-type Tab = "book" | "search" | "verify" | "ai" | "history" | "objection";
+type Tab = "book" | "search" | "verify" | "ai" | "history" | "objection" | "script";
 
 const SECTION_CONFIG: { id: Tab; label: string; icon: typeof BookOpen; desc: string }[] = [
   { id: "book",      label: "Book of Knowledge",  icon: BookOpen,       desc: "Enrollment guidelines for Level Debt, Pinnacle Legal, and Arnold & Smith" },
@@ -1577,6 +1800,7 @@ const SECTION_CONFIG: { id: Tab; label: string; icon: typeof BookOpen; desc: str
   { id: "ai",        label: "AI Assistant",         icon: MessageCircle,  desc: "Ask the AI any enrollment or compliance question" },
   { id: "objection", label: "Objection Handler",   icon: Zap,            desc: "AI-powered responses to common call objections" },
   { id: "history",   label: "History",              icon: History,        desc: "Browse past verification submissions and chat history" },
+  { id: "script",    label: "Script / Talk Track",  icon: FileText,       desc: "Step-by-step call script with branching objection handling" },
 ];
 
 export default function Knowledge() {
@@ -1611,6 +1835,7 @@ export default function Knowledge() {
           {section === "ai"        && <AIAssistantTab />}
           {section === "objection" && <ObjectionTab />}
           {section === "history"   && <HistoryTab />}
+          {section === "script"    && <KnowledgeScript />}
           {!SECTION_CONFIG.find(s => s.id === section) && (
             <div className="text-center text-white/30 py-12">Section not found.</div>
           )}

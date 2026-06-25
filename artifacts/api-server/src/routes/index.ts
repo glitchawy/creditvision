@@ -11,6 +11,7 @@ import agentGoalsRouter from "./agent-goals";
 import announcementsRouter from "./announcements";
 import objectionHandlerRouter from "./objection-handler";
 import callbacksRouter from "./callbacks";
+import coachingRouter from "./coaching";
 
 const router: IRouter = Router();
 
@@ -26,5 +27,6 @@ router.use(agentGoalsRouter);
 router.use(announcementsRouter);
 router.use(objectionHandlerRouter);
 router.use(callbacksRouter);
+router.use(coachingRouter);
 
 export default router;

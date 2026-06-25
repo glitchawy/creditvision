@@ -13,7 +13,7 @@ const TARGET_CALLS   = 100;
 const SESSION_KEY    = "counter-session-v1";
 
 /* ─── Types ─────────────────────────────────────────────────── */
-type Plan = "RMS" | "Kuber" | "Both";
+type Plan = "RMS" | "Kuber" | "Both" | "QA";
 interface Session { id: string; username: string; plan: Plan; token?: string; }
 interface TalkEntry { id: string; seconds: number; loggedAt: string; }
 interface TodayStats { callCount: number; talkSeconds: number; }
@@ -1231,6 +1231,88 @@ function CompetitionsSection({ competitions, month, adminSecret, onRefresh }: {
 }
 
 /* ─── Main counter app ───────────────────────────────────────── */
+const CHECKLIST_GROUPS = [
+  { group: "Pre-Call",           color: "text-sky-400",     items: [
+    { id: "c01", text: "Verify state-specific calling hours (check time zone)" },
+    { id: "c02", text: "Remove any client DNC-requested numbers" },
+  ]},
+  { group: "Introduction",       color: "text-violet-400",  items: [
+    { id: "c03", text: "Introduced yourself and company name" },
+    { id: "c04", text: "Confirmed speaking with the right person" },
+  ]},
+  { group: "Qualification",      color: "text-amber-400",   items: [
+    { id: "c05", text: "Confirmed financial hardship" },
+    { id: "c06", text: "Verified: Name, DOB, SSN last 4" },
+    { id: "c07", text: "Confirmed eligible debt (credit cards, personal loans, medical)" },
+    { id: "c08", text: "No federal student loans, auto, or mortgage debt" },
+    { id: "c09", text: "Total unsecured debt ≥ $7,500 confirmed" },
+    { id: "c10", text: "Verified income source or documented hardship" },
+    { id: "c11", text: "Confirmed client is 18+" },
+  ]},
+  { group: "Pitch & Compliance", color: "text-emerald-400", items: [
+    { id: "c12", text: "Explained program timeline and process" },
+    { id: "c13", text: "Disclosed service fee (20–27% of enrolled debt)" },
+    { id: "c14", text: "Set clear expectations on credit score impact" },
+    { id: "c15", text: "No pressure tactics or misleading statements used" },
+  ]},
+  { group: "Closing",            color: "text-rose-400",    items: [
+    { id: "c16", text: "Obtained verbal authorization for enrollment" },
+    { id: "c17", text: "Confirmed next steps and follow-up date" },
+  ]},
+  { group: "Post-Call",          color: "text-white/35",    items: [
+    { id: "c18", text: "Logged call disposition in CRM" },
+    { id: "c19", text: "Scheduled follow-up callback if needed" },
+  ]},
+] as const;
+
+function LiveChecklist({ checked, onToggle, onReset }: {
+  checked: Set<string>; onToggle: (id: string) => void; onReset: () => void;
+}) {
+  const total = CHECKLIST_GROUPS.reduce((s, g) => s + g.items.length, 0);
+  const done  = checked.size;
+  const pct   = Math.round((done / total) * 100);
+  return (
+    <div className="bg-[#0d1b30] border border-white/10 rounded-2xl p-5 flex flex-col gap-4">
+      <div className="flex items-center gap-3">
+        <ListChecks className="w-4 h-4 text-emerald-400" />
+        <span className="font-bold text-white text-sm flex-1">Live Call Checklist</span>
+        <span className="text-xs text-white/35 tabular-nums">{done}/{total}</span>
+        <button onClick={onReset}
+          className="flex items-center gap-1 text-xs text-white/25 hover:text-amber-400 transition px-2 py-1 rounded-lg hover:bg-amber-500/8">
+          <X className="w-3 h-3" /> Reset
+        </button>
+      </div>
+      <div className="h-1.5 bg-white/5 rounded-full overflow-hidden">
+        <div className="h-full bg-emerald-500 rounded-full transition-all duration-300" style={{ width: `${pct}%` }} />
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        {CHECKLIST_GROUPS.map(g => (
+          <div key={g.group} className="flex flex-col gap-2">
+            <p className={`text-[10px] font-bold uppercase tracking-widest ${g.color}`}>{g.group}</p>
+            {g.items.map(item => {
+              const isChecked = checked.has(item.id);
+              return (
+                <label key={item.id}
+                  className={`flex items-start gap-2.5 cursor-pointer rounded-xl px-2 py-1.5 transition ${isChecked ? "bg-emerald-500/5" : "hover:bg-white/3"}`}>
+                  <button type="button" onClick={() => onToggle(item.id)}
+                    className={`mt-0.5 w-4 h-4 rounded-md border flex items-center justify-center shrink-0 transition
+                      ${isChecked ? "bg-emerald-500 border-emerald-400" : "border-white/20 hover:border-white/40"}`}>
+                    {isChecked && <CheckCircle className="w-3 h-3 text-white" />}
+                  </button>
+                  <span onClick={() => onToggle(item.id)}
+                    className={`text-xs leading-snug transition ${isChecked ? "text-white/30 line-through" : "text-white/60 hover:text-white/80"}`}>
+                    {item.text}
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; onLogout: () => void; onSessionUpdate: (s: Session) => void }) {
   const [today, setToday] = useState<TodayStats>({ callCount: 0, talkSeconds: 0 });
   const [entries, setEntries] = useState<TalkEntry[]>([]);
@@ -1267,6 +1349,8 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
   const [adminModalOpen, setAdminModalOpen] = useState(false);
   const [adminInput, setAdminInput] = useState("");
   const [adminError, setAdminError] = useState("");
+  const [showChecklist, setShowChecklist] = useState(false);
+  const [checkedItems, setCheckedItems] = useState<Set<string>>(new Set());
   const syncTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const todayRef  = useRef<TodayStats>({ callCount: 0, talkSeconds: 0 });
   const prevCallCountRef = useRef(0);
@@ -1739,16 +1823,36 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
         )}
 
         {/* View switcher */}
-        <div className="flex items-center gap-1 bg-white/5 rounded-xl p-1 w-fit">
-          <button onClick={() => navigate("/counter")}
-            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition ${view === "counter" ? "bg-[#0d1b30] text-white shadow border border-white/8" : "text-white/35 hover:text-white/60"}`}>
-            <Phone className="w-3.5 h-3.5" /> Call Counter
-          </button>
-          <button onClick={() => navigate("/enrollments")}
-            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition ${view === "enrollments" ? "bg-[#0d1b30] text-white shadow border border-white/8" : "text-white/35 hover:text-white/60"}`}>
-            <DollarSign className="w-3.5 h-3.5" /> Enrollments
+        <div className="flex items-center gap-3 flex-wrap">
+          <div className="flex items-center gap-1 bg-white/5 rounded-xl p-1 w-fit">
+            <button onClick={() => navigate("/counter")}
+              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition ${view === "counter" ? "bg-[#0d1b30] text-white shadow border border-white/8" : "text-white/35 hover:text-white/60"}`}>
+              <Phone className="w-3.5 h-3.5" /> Call Counter
+            </button>
+            <button onClick={() => navigate("/enrollments")}
+              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition ${view === "enrollments" ? "bg-[#0d1b30] text-white shadow border border-white/8" : "text-white/35 hover:text-white/60"}`}>
+              <DollarSign className="w-3.5 h-3.5" /> Enrollments
+            </button>
+          </div>
+          <button onClick={() => setShowChecklist(c => !c)}
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl border text-sm font-semibold transition
+              ${showChecklist ? "bg-emerald-600/15 text-emerald-300 border-emerald-500/25" : "border-white/8 text-white/35 hover:text-white/60 hover:bg-white/5"}`}>
+            <ListChecks className="w-3.5 h-3.5" />
+            Checklist
+            {checkedItems.size > 0 && (
+              <span className="text-[10px] bg-emerald-500/20 text-emerald-400 px-1.5 py-0.5 rounded-full">
+                {checkedItems.size}/19
+              </span>
+            )}
           </button>
         </div>
+        {showChecklist && (
+          <LiveChecklist
+            checked={checkedItems}
+            onToggle={id => setCheckedItems(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n; })}
+            onReset={() => setCheckedItems(new Set())}
+          />
+        )}
 
         {/* Two-column: main content + sticky goal sidebar */}
         <div className="grid grid-cols-1 xl:grid-cols-[1fr_300px] gap-6 items-start">

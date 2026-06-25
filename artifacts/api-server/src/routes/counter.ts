@@ -175,7 +175,7 @@ router.post("/counter/admin/reset-password", adminSecretLimiter, async (req, res
 });
 
 /* ─── Auth ───────────────────────────────────────────────────── */
-const VALID_PLANS = ["RMS", "Kuber", "Both"] as const;
+const VALID_PLANS = ["RMS", "Kuber", "Both", "QA"] as const;
 type Plan = (typeof VALID_PLANS)[number];
 
 router.post("/counter/register", adminSecretLimiter, async (req, res) => {

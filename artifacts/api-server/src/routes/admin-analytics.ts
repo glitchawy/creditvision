@@ -1,6 +1,6 @@
 import { Router } from "express";
 import type { Request, Response } from "express";
-import { eq, and, desc, gte } from "drizzle-orm";
+import { eq, and, desc, gte, like, ne } from "drizzle-orm";
 import { adminSecretLimiter } from "../lib/rate-limiters.js";
 import {
   db,
@@ -222,6 +222,51 @@ router.get("/admin/analytics", adminSecretLimiter, async (req, res) => {
       recent: verifications.slice(0, 100),
     },
   });
+});
+
+/* GET /admin/agent-trends — per-agent daily stats for trend charts */
+router.get("/admin/agent-trends", adminSecretLimiter, async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const month = (req.query["month"] as string) || monthKey();
+
+  const [users, dailyStats, enrollments] = await Promise.all([
+    db.select({ id: counterUsersTable.id, username: counterUsersTable.username, plan: counterUsersTable.plan })
+      .from(counterUsersTable),
+    db.select({
+      userId: counterDailyStatsTable.userId,
+      date: counterDailyStatsTable.date,
+      callCount: counterDailyStatsTable.callCount,
+      talkSeconds: counterDailyStatsTable.talkSeconds,
+    }).from(counterDailyStatsTable)
+      .where(like(counterDailyStatsTable.date, `${month}%`)),
+    db.select({
+      userId: counterEnrollmentsTable.userId,
+      enrolledAmountCents: counterEnrollmentsTable.enrolledAmountCents,
+      enrolledAt: counterEnrollmentsTable.enrolledAt,
+    }).from(counterEnrollmentsTable)
+      .where(eq(counterEnrollmentsTable.month, month)),
+  ]);
+
+  const agentTrends = users
+    .filter(u => u.plan !== "QA")
+    .map(u => {
+      const agentStats = dailyStats.filter(s => s.userId === u.id);
+      const agentEnrollments = enrollments.filter(e => e.userId === u.id);
+      return {
+        id: u.id,
+        username: u.username,
+        plan: u.plan,
+        dailyStats: agentStats.map(s => ({
+          date: s.date,
+          callCount: s.callCount,
+          talkSeconds: s.talkSeconds,
+        })),
+        enrollmentCount: agentEnrollments.length,
+        totalDebtCents: agentEnrollments.reduce((s, e) => s + e.enrolledAmountCents, 0),
+      };
+    });
+
+  res.json({ month, agents: agentTrends });
 });
 
 export default router;

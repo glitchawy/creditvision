@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useCallback } from "react";
 import {
-  BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid,
+  BarChart, Bar, LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend,
 } from "recharts";
 import {
   Lock, RefreshCw, Download, Users, TrendingUp, DollarSign, Phone,
@@ -1092,10 +1092,156 @@ function UserManagement({ adminPw }: { adminPw: string }) {
   );
 }
 
+/* ─── Agent Trends ───────────────────────────────────────────────── */
+interface AgentTrend {
+  id: string; username: string; plan: string;
+  dailyStats: { date: string; callCount: number; talkSeconds: number }[];
+  enrollmentCount: number; totalDebtCents: number;
+}
+
+function AgentTrends({ adminPw }: { adminPw: string }) {
+  const [month, setMonth]       = useState(() => new Date().toISOString().slice(0, 7));
+  const [data, setData]         = useState<{ month: string; agents: AgentTrend[] } | null>(null);
+  const [loading, setLoading]   = useState(false);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  const fetchData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch(`/api/admin/agent-trends?month=${month}`, {
+        headers: { "x-admin-secret": adminPw },
+      });
+      if (res.ok) {
+        const d = await res.json() as { month: string; agents: AgentTrend[] };
+        setData(d);
+        if (!selectedId && d.agents.length > 0) setSelectedId(d.agents[0].id);
+      }
+    } finally { setLoading(false); }
+  }, [month, adminPw, selectedId]);
+
+  useEffect(() => { void fetchData(); }, [fetchData]);
+
+  const callBarData = data?.agents.map(a => ({
+    name: a.username.length > 13 ? a.username.slice(0, 12) + "…" : a.username,
+    calls: a.dailyStats.reduce((s, d) => s + d.callCount, 0),
+    enrollments: a.enrollmentCount,
+  })) ?? [];
+
+  const selectedAgent  = data?.agents.find(a => a.id === selectedId);
+  const dailyLineData  = selectedAgent?.dailyStats.map(d => ({
+    date: d.date.slice(5),
+    calls: d.callCount,
+    talkMin: Math.round(d.talkSeconds / 60),
+  })) ?? [];
+
+  const tt = { contentStyle: { background: "#0d1b30", border: "1px solid #1e3454", borderRadius: 8, color: "#e2e8f0" } };
+
+  return (
+    <div className="flex flex-col gap-8">
+      <div className="flex items-center gap-3 flex-wrap">
+        <div className="flex items-center gap-2 bg-[#0d1b30] border border-white/8 rounded-xl px-3 py-2">
+          <Calendar className="w-4 h-4 text-white/30" />
+          <input type="month" value={month} onChange={e => setMonth(e.target.value)}
+            className="bg-transparent text-sm text-white outline-none" />
+        </div>
+        <button onClick={() => void fetchData()}
+          className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-bold text-white/50 hover:text-white border border-white/8 hover:bg-white/5 transition">
+          <RefreshCw className="w-3.5 h-3.5" /> Refresh
+        </button>
+        <p className="text-xs text-white/20 ml-auto">Showing data for {month}</p>
+      </div>
+
+      {loading && <div className="text-center py-16 text-white/30">Loading trend data…</div>}
+
+      {!loading && data && (<>
+        <Section title="Monthly Calls by Agent" icon={Phone}>
+          <p className="text-[11px] text-white/30 mb-4">Total calls dialed in {month}</p>
+          <ResponsiveContainer width="100%" height={200}>
+            <BarChart data={callBarData} margin={{ top:4, right:16, left:0, bottom:4 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#1e3454" />
+              <XAxis dataKey="name" tick={{ fill:"#94a3b8", fontSize:11 }} />
+              <YAxis tick={{ fill:"#94a3b8", fontSize:11 }} />
+              <Tooltip {...tt} />
+              <Bar dataKey="calls" fill="#38bdf8" radius={[4,4,0,0]} name="Calls" />
+            </BarChart>
+          </ResponsiveContainer>
+        </Section>
+
+        <Section title="Enrollment Count by Agent" icon={TrendingUp}>
+          <p className="text-[11px] text-white/30 mb-4">Deals enrolled in {month}</p>
+          <ResponsiveContainer width="100%" height={200}>
+            <BarChart data={callBarData} margin={{ top:4, right:16, left:0, bottom:4 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#1e3454" />
+              <XAxis dataKey="name" tick={{ fill:"#94a3b8", fontSize:11 }} />
+              <YAxis tick={{ fill:"#94a3b8", fontSize:11 }} />
+              <Tooltip {...tt} />
+              <Bar dataKey="enrollments" fill="#34d399" radius={[4,4,0,0]} name="Enrollments" />
+            </BarChart>
+          </ResponsiveContainer>
+        </Section>
+
+        <Section title="Daily Call Trend — Per Agent" icon={BarChart2}>
+          <div className="flex items-center gap-2 mb-4 flex-wrap">
+            <span className="text-[11px] text-white/30 font-semibold">Agent:</span>
+            {data.agents.map(a => (
+              <button key={a.id} onClick={() => setSelectedId(a.id)}
+                className={`px-3 py-1 rounded-lg text-xs font-semibold border transition
+                  ${selectedId === a.id ? "bg-sky-600/20 text-sky-300 border-sky-500/25" : "text-white/35 border-white/8 hover:text-white/60 hover:bg-white/5"}`}>
+                {a.username}
+              </button>
+            ))}
+          </div>
+          {dailyLineData.length === 0 ? (
+            <p className="text-sm text-white/25 py-8 text-center">No daily data for this agent in {month}</p>
+          ) : (
+            <ResponsiveContainer width="100%" height={200}>
+              <LineChart data={dailyLineData} margin={{ top:4, right:16, left:0, bottom:4 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#1e3454" />
+                <XAxis dataKey="date" tick={{ fill:"#94a3b8", fontSize:10 }} />
+                <YAxis yAxisId="c" tick={{ fill:"#38bdf8", fontSize:11 }} />
+                <YAxis yAxisId="t" orientation="right" tick={{ fill:"#818cf8", fontSize:11 }} />
+                <Tooltip {...tt} />
+                <Legend wrapperStyle={{ color:"#94a3b8", fontSize:12 }} />
+                <Line yAxisId="c" type="monotone" dataKey="calls"   stroke="#38bdf8" strokeWidth={2} dot={{ r:2 }} name="Calls" />
+                <Line yAxisId="t" type="monotone" dataKey="talkMin" stroke="#818cf8" strokeWidth={2} dot={{ r:2 }} name="Talk (min)" />
+              </LineChart>
+            </ResponsiveContainer>
+          )}
+        </Section>
+
+        <Section title="Agent Summary" icon={Users}>
+          <div className="overflow-x-auto rounded-xl border border-white/8">
+            <table className="w-full text-sm">
+              <thead className="bg-white/3 border-b border-white/8">
+                <tr>
+                  {["Agent","Plan","Total Calls","Enrollments","Debt Enrolled"].map(h => (
+                    <th key={h} className="text-left px-4 py-3 text-xs font-bold uppercase tracking-wider text-white/35">{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {data.agents.map((a, i) => (
+                  <tr key={a.id} className={`border-b border-white/5 last:border-0 ${i%2===0?"bg-white/1":""}`}>
+                    <td className="px-4 py-3 font-semibold text-white">{a.username}</td>
+                    <td className="px-4 py-3 text-white/45 text-xs">{a.plan}</td>
+                    <td className="px-4 py-3 text-sky-300 font-bold tabular-nums">{a.dailyStats.reduce((s,d)=>s+d.callCount,0).toLocaleString()}</td>
+                    <td className="px-4 py-3 text-emerald-300 font-bold tabular-nums">{a.enrollmentCount}</td>
+                    <td className="px-4 py-3 text-amber-300 tabular-nums">${Math.round(a.totalDebtCents/100).toLocaleString()}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Section>
+      </>)}
+    </div>
+  );
+}
+
 /* ─── Page root ──────────────────────────────────────────────────── */
 export default function Admin() {
   const [adminPw, setAdminPw] = useState<string | null>(() => sessionStorage.getItem("admin-pw"));
-  const [tab, setTab] = useState<"analytics" | "users">("analytics");
+  const [tab, setTab] = useState<"analytics" | "users" | "trends">("analytics");
 
   function handleAuth(pw: string) {
     sessionStorage.setItem("admin-pw", pw);
@@ -1122,20 +1268,23 @@ export default function Admin() {
 
         {/* Tabs */}
         <div className="flex gap-1 bg-white/3 border border-white/8 rounded-xl p-1 w-fit">
-          <button
-            onClick={() => setTab("analytics")}
+          <button onClick={() => setTab("analytics")}
             className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition ${tab === "analytics" ? "bg-sky-600/20 text-sky-300 border border-sky-500/25" : "text-white/35 hover:text-white/60 hover:bg-white/5"}`}>
             <BarChart2 className="w-3.5 h-3.5" /> Analytics
           </button>
-          <button
-            onClick={() => setTab("users")}
+          <button onClick={() => setTab("trends")}
+            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition ${tab === "trends" ? "bg-sky-600/20 text-sky-300 border border-sky-500/25" : "text-white/35 hover:text-white/60 hover:bg-white/5"}`}>
+            <TrendingUp className="w-3.5 h-3.5" /> Trends
+          </button>
+          <button onClick={() => setTab("users")}
             className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition ${tab === "users" ? "bg-sky-600/20 text-sky-300 border border-sky-500/25" : "text-white/35 hover:text-white/60 hover:bg-white/5"}`}>
             <Users className="w-3.5 h-3.5" /> Users
           </button>
         </div>
 
         {tab === "analytics" && <Dashboard adminPw={adminPw} />}
-        {tab === "users" && <UserManagement adminPw={adminPw} />}
+        {tab === "trends"    && <AgentTrends adminPw={adminPw} />}
+        {tab === "users"     && <UserManagement adminPw={adminPw} />}
       </div>
     </div>
   );
