@@ -105,6 +105,7 @@ function AuthGate({ onAuth }: { onAuth: (pw: string) => void }) {
     try {
       const r = await fetch("/api/counter/admin/verify", { headers: { "x-admin-secret": pw } });
       if (r.ok) { onAuth(pw); }
+      else if (r.status === 429) { setError("Too many attempts — please wait a few minutes and try again."); }
       else { setError("Incorrect admin password"); }
     } catch { setError("Could not connect to server"); }
     finally { setLoading(false); }

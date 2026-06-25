@@ -1412,6 +1412,8 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
         setAdminSecret(adminInput.trim());
         setAdminUnlocked(true);
         setAdminModalOpen(false);
+      } else if (r.status === 429) {
+        setAdminError("Too many attempts — please wait a few minutes and try again.");
       } else {
         setAdminError("Incorrect admin secret. Please check and try again.");
       }
