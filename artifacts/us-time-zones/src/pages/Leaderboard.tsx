@@ -162,17 +162,23 @@ export default function Leaderboard() {
     try { const s = localStorage.getItem(SESSION_KEY); return s ? JSON.parse(s).id : null; } catch { return null; }
   })();
 
-  const { data: entries = [], isLoading, isFetching, refetch } = useQuery<LeaderboardEntry[]>({
+  const { data: entries = [], isLoading, isFetching, refetch, error } = useQuery<LeaderboardEntry[], Error>({
     queryKey: ["leaderboard", month],
     queryFn: async () => {
       const token = (() => { try { return (JSON.parse(localStorage.getItem(SESSION_KEY) ?? "{}") as { token?: string }).token; } catch { return undefined; } })();
       const headers: HeadersInit = token ? { Authorization: `Bearer ${token}` } : {};
       const r = await fetch(`/api/counter/leaderboard?month=${month}`, { headers });
-      if (!r.ok) return [];
+      if (r.status === 401) {
+        localStorage.removeItem(SESSION_KEY);
+        window.dispatchEvent(new Event("storage"));
+        throw new Error("Session expired");
+      }
+      if (!r.ok) throw new Error("Failed to load leaderboard");
       const data: unknown = await r.json();
       return Array.isArray(data) ? data as LeaderboardEntry[] : [];
     },
     refetchInterval: 30_000,
+    retry: false,
   });
 
   function handleMSort(key: MonthlySortKey) {
@@ -259,6 +265,11 @@ export default function Leaderboard() {
 
         {isLoading ? (
           <div className="py-20 text-center text-white/30 text-sm">Loading…</div>
+        ) : error ? (
+          <div className="py-20 text-center flex flex-col items-center gap-3">
+            <p className="text-red-400/70 text-sm">{error.message}</p>
+            <button onClick={() => refetch()} className="text-xs text-sky-400 hover:text-sky-300 underline transition">Retry</button>
+          </div>
         ) : filteredEntries.length === 0 ? (
           <div className="py-20 text-center text-white/30 text-sm">
             No reps found for this plan. Users need to sign in to the Call Counter to appear here.
