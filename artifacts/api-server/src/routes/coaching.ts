@@ -2,8 +2,7 @@ import { Router } from "express";
 import type { Request, Response, NextFunction } from "express";
 import { eq, and, like, desc } from "drizzle-orm";
 import jwt from "jsonwebtoken";
-import { adminSecretLimiter } from "../lib/rate-limiters.js";
-import { requireAgentAuth, type AgentJwtPayload, type AuthenticatedRequest } from "../lib/require-agent-auth.js";
+import { type AgentJwtPayload, type AuthenticatedRequest } from "../lib/require-agent-auth.js";
 import { db, counterUsersTable, coachingSessionsTable } from "@workspace/db";
 
 const router = Router();
@@ -40,6 +39,17 @@ async function requireQAOrAdmin(req: Request, res: Response, next: NextFunction)
   next();
 }
 
+async function requireAnyAuth(req: Request, res: Response, next: NextFunction): Promise<void> {
+  const caller = await getCallerInfo(req);
+  if (!caller) {
+    res.status(401).json({ error: "Unauthorized" }); return;
+  }
+  const a = req as AuthenticatedRequest;
+  a.agentId = caller.id;
+  a.agentUsername = caller.username;
+  next();
+}
+
 /* ── GET /coaching/agents — list all agents for QA dropdown */
 router.get("/coaching/agents", requireQAOrAdmin, async (_req, res) => {
   const agents = await db.select({
@@ -51,7 +61,7 @@ router.get("/coaching/agents", requireQAOrAdmin, async (_req, res) => {
 });
 
 /* ── GET /coaching/sessions — list sessions */
-router.get("/coaching/sessions", requireAgentAuth, async (req, res) => {
+router.get("/coaching/sessions", requireAnyAuth, async (req, res) => {
   const authReq = req as AuthenticatedRequest;
   const caller = await getCallerInfo(req);
   if (!caller) { res.status(401).json({ error: "Unauthorized" }); return; }
@@ -96,7 +106,7 @@ router.get("/coaching/sessions", requireAgentAuth, async (req, res) => {
 });
 
 /* ── POST /coaching/sessions — create session */
-router.post("/coaching/sessions", adminSecretLimiter, requireQAOrAdmin, async (req, res) => {
+router.post("/coaching/sessions", requireQAOrAdmin, async (req, res) => {
   const authReq = req as AuthenticatedRequest;
   const b = req.body as {
     agentId?: string; callDate?: string; callReference?: string;
@@ -135,7 +145,7 @@ router.post("/coaching/sessions", adminSecretLimiter, requireQAOrAdmin, async (r
 });
 
 /* ── PATCH /coaching/sessions/:id — update session */
-router.patch("/coaching/sessions/:id", adminSecretLimiter, requireQAOrAdmin, async (req, res) => {
+router.patch("/coaching/sessions/:id", requireQAOrAdmin, async (req, res) => {
   const id = req.params["id"] as string;
   const [existing] = await db.select().from(coachingSessionsTable).where(eq(coachingSessionsTable.id, id));
   if (!existing) { res.status(404).json({ error: "Session not found" }); return; }
@@ -163,7 +173,7 @@ router.patch("/coaching/sessions/:id", adminSecretLimiter, requireQAOrAdmin, asy
 });
 
 /* ── DELETE /coaching/sessions/:id — delete session */
-router.delete("/coaching/sessions/:id", adminSecretLimiter, requireQAOrAdmin, async (req, res) => {
+router.delete("/coaching/sessions/:id", requireQAOrAdmin, async (req, res) => {
   await db.delete(coachingSessionsTable).where(eq(coachingSessionsTable.id, req.params["id"] as string));
   res.json({ ok: true });
 });
