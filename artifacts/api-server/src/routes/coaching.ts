@@ -41,7 +41,7 @@ async function requireQAOrAdmin(req: Request, res: Response, next: NextFunction)
 }
 
 /* ── GET /coaching/agents — list all agents for QA dropdown */
-router.get("/coaching/agents", adminSecretLimiter, requireQAOrAdmin, async (_req, res) => {
+router.get("/coaching/agents", requireQAOrAdmin, async (_req, res) => {
   const agents = await db.select({
     id: counterUsersTable.id,
     username: counterUsersTable.username,
