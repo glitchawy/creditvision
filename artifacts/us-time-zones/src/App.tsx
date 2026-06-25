@@ -17,7 +17,7 @@ import Trainer from "@/pages/Trainer";
 import Coaching from "@/pages/Coaching";
 import Briefing from "@/pages/Briefing";
 import {
-  Shield, BookMarked, X, ChevronRight, LogOut, User,
+  Shield, BookMarked, X, ChevronRight, ChevronDown, LogOut, User,
   Bot, Send, Loader2, Clock, BarChart2, Trophy, BookOpen, Home, DollarSign,
   Search, ClipboardCheck, MessageCircle, Zap, History, Lock, Eye, EyeOff,
   ClipboardList, Monitor, FileText,
@@ -502,8 +502,7 @@ function KnowledgeSubNav() {
 }
 
 /* ── Nav config ─────────────────────────────────────────────── */
-const NAV_LINKS = [
-  { path: "/time-zones",          label: "Time Zones",  icon: Clock         },
+const NAV_PRIMARY = [
   { path: "/counter",             label: "Counter",     icon: BarChart2     },
   { path: "/enrollments",         label: "Enrollments", icon: DollarSign    },
   { path: "/leaderboard",         label: "Leaderboard", icon: Trophy        },
@@ -511,20 +510,28 @@ const NAV_LINKS = [
   { path: "/knowledge/search",    label: "Search",      icon: Search        },
   { path: "/knowledge/script",    label: "Script",      icon: FileText      },
   { path: "/knowledge/verify",    label: "Verify",      icon: ClipboardCheck},
+];
+
+const NAV_OVERFLOW = [
   { path: "/knowledge/ai",        label: "AI Chat",     icon: MessageCircle },
   { path: "/knowledge/objection", label: "Objections",  icon: Zap           },
   { path: "/knowledge/history",   label: "History",     icon: History       },
   { path: "/coaching",            label: "Coaching",    icon: ClipboardList },
   { path: "/briefing",            label: "Briefing",    icon: Monitor       },
+  { path: "/time-zones",          label: "Time Zones",  icon: Clock         },
 ];
+
+const NAV_LINKS = [...NAV_PRIMARY, ...NAV_OVERFLOW];
 
 /* ── Navigation ──────────────────────────────────────────────── */
 function TopBar() {
   const [location, navigate] = useLocation();
   const session = useSession();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
 
   const isHome = location === "/";
+  const overflowActive = NAV_OVERFLOW.some(l => location.startsWith(l.path));
 
   function signOut() {
     localStorage.removeItem("counter-session-v1");
@@ -559,13 +566,13 @@ function TopBar() {
 
           {/* Nav links — desktop */}
           <nav className="hidden md:flex items-center gap-0.5 flex-1">
-            {NAV_LINKS.map(({ path, label, icon: Icon }) => {
+            {NAV_PRIMARY.map(({ path, label, icon: Icon }) => {
               const active = location.startsWith(path);
               return (
                 <button
                   key={path}
                   onClick={() => navigate(path)}
-                  className={`relative flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all duration-150
+                  className={`relative flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all duration-150 whitespace-nowrap
                     ${active
                       ? "text-white bg-white/8"
                       : "text-white/40 hover:text-white/75 hover:bg-white/5"
@@ -579,6 +586,49 @@ function TopBar() {
                 </button>
               );
             })}
+
+            {/* More dropdown */}
+            <div className="relative">
+              <button
+                onClick={() => setMoreOpen(o => !o)}
+                className={`relative flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all duration-150 whitespace-nowrap
+                  ${overflowActive || moreOpen
+                    ? "text-white bg-white/8"
+                    : "text-white/40 hover:text-white/75 hover:bg-white/5"
+                  }`}
+              >
+                More
+                <ChevronDown className={`w-3 h-3 transition-transform duration-150 ${moreOpen ? "rotate-180" : ""}`} />
+                {overflowActive && !moreOpen && (
+                  <span className="absolute bottom-0 left-3 right-3 h-px bg-sky-400/60 rounded-full" />
+                )}
+              </button>
+
+              {moreOpen && (
+                <>
+                  <div className="fixed inset-0 z-40" onClick={() => setMoreOpen(false)} />
+                  <div className="absolute left-0 top-full mt-1.5 z-50 bg-[#0a1628] border border-white/10 rounded-xl shadow-2xl py-1.5 min-w-[160px]">
+                    {NAV_OVERFLOW.map(({ path, label, icon: Icon }) => {
+                      const active = location.startsWith(path);
+                      return (
+                        <button
+                          key={path}
+                          onClick={() => { navigate(path); setMoreOpen(false); }}
+                          className={`w-full flex items-center gap-2.5 px-3.5 py-2 text-xs font-semibold transition-all
+                            ${active
+                              ? "text-white bg-white/8"
+                              : "text-white/45 hover:text-white/80 hover:bg-white/5"
+                            }`}
+                        >
+                          <Icon className={`w-3.5 h-3.5 shrink-0 ${active ? "text-sky-400" : "text-white/30"}`} />
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+            </div>
           </nav>
 
           <div className="flex-1 md:hidden" />
