@@ -6,9 +6,9 @@ const SESSION_KEY = "counter-session-v1";
 interface Session { id: string; username: string; plan?: string; token?: string; }
 
 interface LeaderboardEntry {
-  id: string; username: string; plan: string;
-  callCount: number; talkSeconds: number;
-  dealCount: number; debtCents: number;
+  userId: string; username: string; plan: string;
+  todayCallCount: number; todayTalkSeconds: number;
+  monthDealCount: number; monthEnrolledDebtCents: number;
 }
 interface Announcement { id: string; message: string; createdAt: string; }
 
@@ -64,10 +64,10 @@ export default function Briefing() {
   }, [fetchData]);
 
   const top5        = leaderboard.slice(0, 5);
-  const totalCalls  = leaderboard.reduce((s, a) => s + a.callCount, 0);
-  const totalTalk   = leaderboard.reduce((s, a) => s + a.talkSeconds, 0);
-  const totalDeals  = leaderboard.reduce((s, a) => s + a.dealCount, 0);
-  const totalDebt   = leaderboard.reduce((s, a) => s + a.debtCents, 0);
+  const totalCalls  = leaderboard.reduce((s, a) => s + a.todayCallCount, 0);
+  const totalTalk   = leaderboard.reduce((s, a) => s + a.todayTalkSeconds, 0);
+  const totalDeals  = leaderboard.reduce((s, a) => s + a.monthDealCount, 0);
+  const totalDebt   = leaderboard.reduce((s, a) => s + a.monthEnrolledDebtCents, 0);
   const activeAnn   = announcements.slice(0, 4);
 
   const statCards = [
@@ -126,17 +126,17 @@ export default function Briefing() {
               {top5.length === 0 ? (
                 <p className="text-white/25 text-sm py-4 text-center">No data yet — check back soon</p>
               ) : top5.map((a, i) => (
-                <div key={a.id} className="flex items-center gap-3 py-3 border-b border-white/5 last:border-0">
+                <div key={a.userId} className="flex items-center gap-3 py-3 border-b border-white/5 last:border-0">
                   <span className="text-xl w-8 text-center shrink-0">
                     {MEDAL[i] ?? <span className="text-white/30 text-sm font-bold">{i + 1}</span>}
                   </span>
                   <div className="flex-1 min-w-0">
                     <p className="font-bold text-white text-base truncate">{a.username}</p>
-                    <p className="text-xs text-white/35 mt-0.5">{a.callCount.toLocaleString()} calls · {fmtDur(a.talkSeconds)} talk</p>
+                    <p className="text-xs text-white/35 mt-0.5">{a.todayCallCount.toLocaleString()} calls · {fmtDur(a.todayTalkSeconds)} talk</p>
                   </div>
-                  {a.dealCount > 0 && (
+                  {a.monthDealCount > 0 && (
                     <div className="text-sm font-bold text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 px-3 py-1.5 rounded-xl whitespace-nowrap">
-                      {a.dealCount} deal{a.dealCount !== 1 ? "s" : ""}
+                      {a.monthDealCount} deal{a.monthDealCount !== 1 ? "s" : ""}
                     </div>
                   )}
                 </div>
