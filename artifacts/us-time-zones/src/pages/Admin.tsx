@@ -7,6 +7,7 @@ import {
   ClipboardCheck, Trophy, ChevronUp, ChevronDown, ChevronsUpDown,
   CheckCircle2, AlertCircle, XCircle, Shield, Calendar, BarChart2,
   Clock, Target, Percent, Star, PhoneCall,
+  Pencil, Trash2, Plus, Eye, EyeOff, UserCog, X, Check,
 } from "lucide-react";
 
 /* ─── Types ──────────────────────────────────────────────────────── */
@@ -791,9 +792,310 @@ function Dashboard({ adminPw }: { adminPw: string }) {
   );
 }
 
+/* ─── User Management ────────────────────────────────────────────── */
+interface AdminUser { id: string; username: string; plan: string; createdAt: string; }
+
+const PLANS = ["RMS", "Kuber", "Both"] as const;
+type PlanType = (typeof PLANS)[number];
+
+function planColor(plan: string) {
+  if (plan === "Kuber") return "bg-violet-500/15 text-violet-300 border-violet-500/25";
+  if (plan === "Both") return "bg-amber-500/15 text-amber-300 border-amber-500/25";
+  return "bg-sky-500/15 text-sky-300 border-sky-500/25";
+}
+
+function UserModal({
+  title, initial, onSave, onClose, saving, error,
+}: {
+  title: string;
+  initial: { username: string; plan: PlanType; password?: string };
+  onSave: (v: { username: string; plan: PlanType; password: string }) => void;
+  onClose: () => void;
+  saving: boolean;
+  error: string;
+}) {
+  const [username, setUsername] = useState(initial.username);
+  const [plan, setPlan] = useState<PlanType>(initial.plan);
+  const [password, setPassword] = useState(initial.password ?? "");
+  const [showPw, setShowPw] = useState(false);
+
+  function submit(e: React.FormEvent) {
+    e.preventDefault();
+    onSave({ username: username.trim(), plan, password: password.trim() });
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4">
+      <div className="w-full max-w-sm bg-[#0d1b30] border border-white/10 rounded-2xl shadow-2xl overflow-hidden">
+        <div className="flex items-center gap-2 px-6 py-4 border-b border-white/8">
+          <UserCog className="w-4 h-4 text-sky-400" />
+          <span className="font-bold text-white text-sm">{title}</span>
+          <button onClick={onClose} className="ml-auto text-white/25 hover:text-white/60 transition"><X className="w-4 h-4" /></button>
+        </div>
+        <form onSubmit={submit} className="px-6 py-5 flex flex-col gap-4">
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[11px] font-bold uppercase tracking-widest text-white/35">Username</label>
+            <input
+              type="text" value={username} onChange={e => setUsername(e.target.value)} required autoFocus
+              className="w-full bg-white/5 border border-white/10 focus:border-sky-500/50 rounded-xl px-4 py-2.5 text-sm text-white placeholder-white/20 focus:outline-none transition"
+            />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[11px] font-bold uppercase tracking-widest text-white/35">Plan</label>
+            <div className="flex gap-2">
+              {PLANS.map(p => (
+                <button key={p} type="button" onClick={() => setPlan(p)}
+                  className={`flex-1 py-2 rounded-xl text-xs font-bold border transition ${plan === p ? planColor(p) : "bg-white/4 border-white/8 text-white/30 hover:bg-white/8"}`}>
+                  {p}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[11px] font-bold uppercase tracking-widest text-white/35">
+              Password {initial.username ? "(leave blank to keep)" : ""}
+            </label>
+            <div className="relative">
+              <input
+                type={showPw ? "text" : "password"} value={password} onChange={e => setPassword(e.target.value)}
+                placeholder={initial.username ? "new password (optional)" : "set password"}
+                className="w-full bg-white/5 border border-white/10 focus:border-sky-500/50 rounded-xl px-4 py-2.5 pr-10 text-sm text-white placeholder-white/20 focus:outline-none transition"
+              />
+              <button type="button" onClick={() => setShowPw(v => !v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-white/25 hover:text-white/60 transition">
+                {showPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+          </div>
+          {error && <p className="text-rose-400 text-xs bg-rose-500/8 border border-rose-500/20 rounded-lg px-3 py-2">{error}</p>}
+          <div className="flex gap-2 pt-1">
+            <button type="button" onClick={onClose} className="flex-1 py-2.5 rounded-xl text-xs font-bold border border-white/10 text-white/40 hover:bg-white/5 transition">Cancel</button>
+            <button type="submit" disabled={saving || !username.trim()}
+              className="flex-1 py-2.5 rounded-xl text-xs font-bold bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white transition flex items-center justify-center gap-1.5">
+              {saving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+              {saving ? "Saving…" : "Save"}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function UserManagement({ adminPw }: { adminPw: string }) {
+  const [users, setUsers] = useState<AdminUser[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [addOpen, setAddOpen] = useState(false);
+  const [editUser, setEditUser] = useState<AdminUser | null>(null);
+  const [deleteUser, setDeleteUser] = useState<AdminUser | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [modalError, setModalError] = useState("");
+  const [deleteConfirm, setDeleteConfirm] = useState(false);
+  const [search, setSearch] = useState("");
+
+  const adminHeaders = { "Content-Type": "application/json", "x-admin-secret": adminPw };
+
+  const loadUsers = useCallback(async () => {
+    setLoading(true); setError("");
+    try {
+      const r = await fetch("/api/counter/admin/users", { headers: { "x-admin-secret": adminPw } });
+      if (!r.ok) { setError("Failed to load users"); return; }
+      setUsers(await r.json() as AdminUser[]);
+    } catch { setError("Connection error"); }
+    finally { setLoading(false); }
+  }, [adminPw]);
+
+  useEffect(() => { loadUsers(); }, [loadUsers]);
+
+  async function handleAdd({ username, plan, password }: { username: string; plan: PlanType; password: string }) {
+    if (!password.trim()) { setModalError("Password is required for new users"); return; }
+    setSaving(true); setModalError("");
+    try {
+      const r = await fetch("/api/counter/register", {
+        method: "POST", headers: adminHeaders,
+        body: JSON.stringify({ username, plan, password }),
+      });
+      const d = await r.json() as { error?: string };
+      if (!r.ok) { setModalError(d.error ?? "Failed to create user"); return; }
+      setAddOpen(false);
+      await loadUsers();
+    } catch { setModalError("Connection error"); }
+    finally { setSaving(false); }
+  }
+
+  async function handleEdit({ username, plan, password }: { username: string; plan: PlanType; password: string }) {
+    if (!editUser) return;
+    setSaving(true); setModalError("");
+    try {
+      const body: Record<string, string> = { username, plan };
+      if (password) body["newPassword"] = password;
+      const r = await fetch(`/api/counter/admin/users/${editUser.id}`, {
+        method: "PATCH", headers: adminHeaders, body: JSON.stringify(body),
+      });
+      const d = await r.json() as { error?: string };
+      if (!r.ok) { setModalError(d.error ?? "Failed to update user"); return; }
+      setEditUser(null);
+      await loadUsers();
+    } catch { setModalError("Connection error"); }
+    finally { setSaving(false); }
+  }
+
+  async function handleDelete() {
+    if (!deleteUser) return;
+    setSaving(true);
+    try {
+      await fetch(`/api/counter/admin/users/${deleteUser.id}`, {
+        method: "DELETE", headers: { "x-admin-secret": adminPw },
+      });
+      setDeleteUser(null); setDeleteConfirm(false);
+      await loadUsers();
+    } catch { /* ignore */ }
+    finally { setSaving(false); }
+  }
+
+  const filtered = users.filter(u => u.username.toLowerCase().includes(search.toLowerCase()));
+
+  return (
+    <div className="flex flex-col gap-5">
+      {/* Header row */}
+      <div className="flex items-center gap-3">
+        <input
+          type="text" value={search} onChange={e => setSearch(e.target.value)}
+          placeholder="Search users…"
+          className="flex-1 bg-white/5 border border-white/10 focus:border-sky-500/40 rounded-xl px-4 py-2 text-sm text-white placeholder-white/20 focus:outline-none transition"
+        />
+        <button onClick={() => { setModalError(""); setAddOpen(true); }}
+          className="flex items-center gap-2 px-4 py-2 bg-sky-600 hover:bg-sky-500 rounded-xl text-xs font-bold text-white transition shrink-0">
+          <Plus className="w-3.5 h-3.5" /> Add User
+        </button>
+        <button onClick={loadUsers} className="w-8 h-8 flex items-center justify-center rounded-xl border border-white/8 text-white/30 hover:text-white/70 hover:bg-white/5 transition">
+          <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+        </button>
+      </div>
+
+      {error && <p className="text-rose-400 text-sm text-center py-4">{error}</p>}
+
+      {/* Users table */}
+      <div className="bg-[#0d1b30] border border-white/8 rounded-2xl overflow-hidden">
+        <table className="w-full text-sm">
+          <thead className="bg-white/3 border-b border-white/8">
+            <tr>
+              <th className="px-4 py-3 text-left text-xs font-semibold text-white/40">Username</th>
+              <th className="px-4 py-3 text-left text-xs font-semibold text-white/40">Plan</th>
+              <th className="px-4 py-3 text-left text-xs font-semibold text-white/40">Created</th>
+              <th className="px-4 py-3 text-right text-xs font-semibold text-white/40">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {loading && (
+              <tr><td colSpan={4} className="px-4 py-10 text-center text-white/20 text-sm">
+                <RefreshCw className="w-4 h-4 animate-spin inline mr-2" />Loading users…
+              </td></tr>
+            )}
+            {!loading && filtered.length === 0 && (
+              <tr><td colSpan={4} className="px-4 py-10 text-center text-white/20 text-sm">No users found</td></tr>
+            )}
+            {!loading && filtered.map((u, i) => (
+              <tr key={u.id} className={`border-b border-white/5 hover:bg-white/3 transition ${i % 2 === 1 ? "bg-white/[0.01]" : ""}`}>
+                <td className="px-4 py-3 font-semibold text-white/80">@{u.username}</td>
+                <td className="px-4 py-3">
+                  <span className={`text-[10px] font-black uppercase tracking-widest border rounded-full px-2 py-0.5 ${planColor(u.plan)}`}>
+                    {u.plan}
+                  </span>
+                </td>
+                <td className="px-4 py-3 text-white/35 text-xs">
+                  {new Date(u.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+                </td>
+                <td className="px-4 py-3">
+                  <div className="flex items-center justify-end gap-1.5">
+                    <button onClick={() => { setEditUser(u); setModalError(""); }}
+                      title="Edit user"
+                      className="w-7 h-7 flex items-center justify-center rounded-lg text-white/25 hover:text-sky-400 hover:bg-sky-500/10 border border-transparent hover:border-sky-500/20 transition">
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    <button onClick={() => { setDeleteUser(u); setDeleteConfirm(false); }}
+                      title="Delete user"
+                      className="w-7 h-7 flex items-center justify-center rounded-lg text-white/25 hover:text-rose-400 hover:bg-rose-500/10 border border-transparent hover:border-rose-500/20 transition">
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div className="px-4 py-2 border-t border-white/5 text-xs text-white/20">
+          {users.length} user{users.length !== 1 ? "s" : ""} total
+        </div>
+      </div>
+
+      {/* Add modal */}
+      {addOpen && (
+        <UserModal
+          title="Add User"
+          initial={{ username: "", plan: "RMS" }}
+          onSave={handleAdd}
+          onClose={() => setAddOpen(false)}
+          saving={saving}
+          error={modalError}
+        />
+      )}
+
+      {/* Edit modal */}
+      {editUser && (
+        <UserModal
+          title={`Edit @${editUser.username}`}
+          initial={{ username: editUser.username, plan: editUser.plan as PlanType }}
+          onSave={handleEdit}
+          onClose={() => setEditUser(null)}
+          saving={saving}
+          error={modalError}
+        />
+      )}
+
+      {/* Delete confirmation */}
+      {deleteUser && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4">
+          <div className="w-full max-w-sm bg-[#0d1b30] border border-rose-500/20 rounded-2xl shadow-2xl p-6 flex flex-col gap-4">
+            <div className="flex items-center gap-2">
+              <Trash2 className="w-4 h-4 text-rose-400" />
+              <span className="font-bold text-white text-sm">Delete User</span>
+            </div>
+            <p className="text-sm text-white/50">
+              Are you sure you want to delete <span className="text-white font-semibold">@{deleteUser.username}</span>?
+              This will permanently remove all their data including call history and enrollments.
+            </p>
+            {!deleteConfirm ? (
+              <div className="flex gap-2">
+                <button onClick={() => setDeleteUser(null)} className="flex-1 py-2.5 rounded-xl text-xs font-bold border border-white/10 text-white/40 hover:bg-white/5 transition">Cancel</button>
+                <button onClick={() => setDeleteConfirm(true)} className="flex-1 py-2.5 rounded-xl text-xs font-bold bg-rose-600/20 hover:bg-rose-600/30 border border-rose-500/30 text-rose-300 transition">
+                  Delete
+                </button>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-2">
+                <p className="text-xs text-rose-400 text-center font-semibold">This cannot be undone. Click below to confirm.</p>
+                <div className="flex gap-2">
+                  <button onClick={() => setDeleteUser(null)} className="flex-1 py-2.5 rounded-xl text-xs font-bold border border-white/10 text-white/40 hover:bg-white/5 transition">Cancel</button>
+                  <button onClick={handleDelete} disabled={saving}
+                    className="flex-1 py-2.5 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-white transition flex items-center justify-center gap-1.5">
+                    {saving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+                    {saving ? "Deleting…" : "Confirm Delete"}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /* ─── Page root ──────────────────────────────────────────────────── */
 export default function Admin() {
   const [adminPw, setAdminPw] = useState<string | null>(() => sessionStorage.getItem("admin-pw"));
+  const [tab, setTab] = useState<"analytics" | "users">("analytics");
 
   function handleAuth(pw: string) {
     sessionStorage.setItem("admin-pw", pw);
@@ -805,18 +1107,35 @@ export default function Admin() {
   return (
     <div className="min-h-screen bg-[#070e1a] text-white">
       <div className="max-w-6xl mx-auto px-4 py-10 flex flex-col gap-8">
+        {/* Header */}
         <div className="flex items-center gap-3">
           <Shield className="w-6 h-6 text-sky-400" />
           <div>
-            <h1 className="text-2xl font-bold text-white">Admin Analytics</h1>
-            <p className="text-sm text-white/30">System-wide reports and metrics</p>
+            <h1 className="text-2xl font-bold text-white">Admin Dashboard</h1>
+            <p className="text-sm text-white/30">System-wide management and metrics</p>
           </div>
           <button onClick={() => { sessionStorage.removeItem("admin-pw"); setAdminPw(null); }}
             className="ml-auto flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-white/30 hover:text-red-400 border border-white/8 hover:border-red-500/20 transition">
             <Lock className="w-3 h-3" /> Lock
           </button>
         </div>
-        <Dashboard adminPw={adminPw} />
+
+        {/* Tabs */}
+        <div className="flex gap-1 bg-white/3 border border-white/8 rounded-xl p-1 w-fit">
+          <button
+            onClick={() => setTab("analytics")}
+            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition ${tab === "analytics" ? "bg-sky-600/20 text-sky-300 border border-sky-500/25" : "text-white/35 hover:text-white/60 hover:bg-white/5"}`}>
+            <BarChart2 className="w-3.5 h-3.5" /> Analytics
+          </button>
+          <button
+            onClick={() => setTab("users")}
+            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition ${tab === "users" ? "bg-sky-600/20 text-sky-300 border border-sky-500/25" : "text-white/35 hover:text-white/60 hover:bg-white/5"}`}>
+            <Users className="w-3.5 h-3.5" /> Users
+          </button>
+        </div>
+
+        {tab === "analytics" && <Dashboard adminPw={adminPw} />}
+        {tab === "users" && <UserManagement adminPw={adminPw} />}
       </div>
     </div>
   );

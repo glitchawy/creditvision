@@ -510,6 +510,46 @@ router.get("/counter/admin/verify", adminSecretLimiter, (req, res) => {
   res.json({ ok: true });
 });
 
+/* ─── Admin: user management ─────────────────────────────────── */
+router.get("/counter/admin/users", adminSecretLimiter, async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const users = await db
+    .select({ id: counterUsersTable.id, username: counterUsersTable.username, plan: counterUsersTable.plan, createdAt: counterUsersTable.createdAt })
+    .from(counterUsersTable)
+    .orderBy(counterUsersTable.username);
+  res.json(users);
+});
+
+router.patch("/counter/admin/users/:id", adminSecretLimiter, async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const id = req.params["id"] as string;
+  const [existing] = await db.select({ id: counterUsersTable.id }).from(counterUsersTable).where(eq(counterUsersTable.id, id));
+  if (!existing) { res.status(404).json({ error: "User not found" }); return; }
+  const { username, newPassword, plan } = req.body as { username?: string; newPassword?: string; plan?: string };
+  const set: Record<string, unknown> = {};
+  if (username?.trim()) {
+    const lower = username.trim().toLowerCase();
+    const [taken] = await db.select({ id: counterUsersTable.id }).from(counterUsersTable).where(eq(counterUsersTable.username, lower));
+    if (taken && taken.id !== id) { res.status(409).json({ error: "Username already taken" }); return; }
+    set["username"] = lower;
+  }
+  if (newPassword?.trim()) set["passwordHash"] = await hashPassword(newPassword.trim());
+  if (plan && VALID_PLANS.includes(plan as Plan)) set["plan"] = plan;
+  if (!Object.keys(set).length) { res.status(400).json({ error: "Nothing to update" }); return; }
+  const [updated] = await db.update(counterUsersTable).set(set).where(eq(counterUsersTable.id, id))
+    .returning({ id: counterUsersTable.id, username: counterUsersTable.username, plan: counterUsersTable.plan });
+  res.json(updated);
+});
+
+router.delete("/counter/admin/users/:id", adminSecretLimiter, async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const id = req.params["id"] as string;
+  const [user] = await db.select({ id: counterUsersTable.id }).from(counterUsersTable).where(eq(counterUsersTable.id, id));
+  if (!user) { res.status(404).json({ error: "User not found" }); return; }
+  await db.delete(counterUsersTable).where(eq(counterUsersTable.id, id));
+  res.json({ ok: true });
+});
+
 router.get("/counter/competitions", async (req, res) => {
   const month = (req.query.month as string) || monthKey();
   const [competitions, awards] = await Promise.all([
