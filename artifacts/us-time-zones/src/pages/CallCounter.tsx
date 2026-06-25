@@ -5,6 +5,7 @@ import {
   LogIn, UserPlus, LogOut, History, ChevronDown, ChevronUp, ChevronLeft, ChevronRight,
   DollarSign, Trophy, CheckCircle, XCircle, AlertCircle, ListChecks, Settings, X,
   Award, Pencil, Shield, Calendar, MessageSquare, Flame, FileText, BarChart3, Megaphone,
+  Loader2, RefreshCw,
 } from "lucide-react";
 
 /* ─── Constants ─────────────────────────────────────────────── */
@@ -147,6 +148,13 @@ function isEligible(u: LeaderboardUser, criteriaType: string, criteriaValue: num
 }
 
 /* ─── API helpers ────────────────────────────────────────────── */
+class ApiError extends Error {
+  constructor(public readonly status: number, message: string) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
 function getToken(): string | null {
   try {
     const s = JSON.parse(localStorage.getItem("counter-session-v1") ?? "{}") as { token?: string };
@@ -165,7 +173,7 @@ async function apiPost(path: string, body: object) {
     body: JSON.stringify(body),
   });
   const data = await r.json();
-  if (!r.ok) throw new Error(data.error ?? "Request failed");
+  if (!r.ok) throw new ApiError(r.status, data.error ?? "Request failed");
   return data;
 }
 async function apiPut(path: string, body: object) {
@@ -175,13 +183,13 @@ async function apiPut(path: string, body: object) {
     body: JSON.stringify(body),
   });
   const data = await r.json();
-  if (!r.ok) throw new Error(data.error ?? "Request failed");
+  if (!r.ok) throw new ApiError(r.status, data.error ?? "Request failed");
   return data;
 }
 async function apiGet(path: string) {
   const r = await fetch(`/api${path}`, { headers: authHeader() });
   const data = await r.json();
-  if (!r.ok) throw new Error(data.error ?? "Request failed");
+  if (!r.ok) throw new ApiError(r.status, data.error ?? "Request failed");
   return data;
 }
 async function apiDelete(path: string) {
@@ -194,7 +202,7 @@ async function apiPatch(path: string, body: object) {
     body: JSON.stringify(body),
   });
   const data = await r.json();
-  if (!r.ok) throw new Error(data.error ?? "Request failed");
+  if (!r.ok) throw new ApiError(r.status, data.error ?? "Request failed");
   return data;
 }
 async function apiAdminPost(path: string, body: object, secret: string) {
@@ -1319,6 +1327,8 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
   const [history, setHistory] = useState<DayRecord[]>([]);
   const [showHistory, setShowHistory] = useState(false);
   const [enrollSummary, setEnrollSummary] = useState<EnrollmentSummary | null>(null);
+  const [enrollLoading, setEnrollLoading] = useState(false);
+  const [enrollLoadError, setEnrollLoadError] = useState("");
   const [amountInput, setAmountInput] = useState("");
   const [enrollDate, setEnrollDate] = useState(() => new Date().toLocaleDateString("en-CA")); // YYYY-MM-DD
   const [enrollPlan, setEnrollPlan] = useState<"RMS" | "Kuber">("RMS"); // only used for "Both" users
@@ -1368,8 +1378,16 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
   const view: "counter" | "enrollments" = location.startsWith("/enrollments") ? "enrollments" : "counter";
 
   const loadEnrollments = useCallback(() => {
-    apiGet(`/counter/users/${session.id}/enrollments?month=${selectedMonth}`).then(setEnrollSummary).catch(() => {});
-  }, [session.id, selectedMonth]);
+    setEnrollLoading(true);
+    setEnrollLoadError("");
+    apiGet(`/counter/users/${session.id}/enrollments?month=${selectedMonth}`)
+      .then((d: EnrollmentSummary) => { setEnrollSummary(d); setEnrollLoadError(""); })
+      .catch((err: unknown) => {
+        if (err instanceof ApiError && err.status === 401) { onLogout(); return; }
+        setEnrollLoadError("Could not load enrollments. Check your connection.");
+      })
+      .finally(() => setEnrollLoading(false));
+  }, [session.id, selectedMonth, onLogout]);
 
   const loadCompetitions = useCallback(() => {
     apiGet(`/counter/competitions?month=${selectedMonth}`).then(setCompetitions).catch(() => {});
@@ -1421,11 +1439,12 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
   }, []);
 
   useEffect(() => {
-    apiGet(`/counter/users/${session.id}/today`).then((d) => setToday({ callCount: d.callCount, talkSeconds: d.talkSeconds })).catch(() => {});
-    apiGet(`/counter/users/${session.id}/history`).then(setHistory).catch(() => {});
+    const handle401 = (err: unknown) => { if (err instanceof ApiError && err.status === 401) onLogout(); };
+    apiGet(`/counter/users/${session.id}/today`).then((d) => setToday({ callCount: d.callCount, talkSeconds: d.talkSeconds })).catch(handle401);
+    apiGet(`/counter/users/${session.id}/history`).then(setHistory).catch(handle401);
     loadEnrollments();
     loadCompetitions();
-  }, [session.id, loadEnrollments, loadCompetitions]);
+  }, [session.id, loadEnrollments, loadCompetitions, onLogout]);
 
   useEffect(() => { todayRef.current = today; }, [today]);
 
@@ -2048,6 +2067,7 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
           <div className="flex items-center justify-between">
             <div className="text-xs font-bold text-white/40 uppercase tracking-widest flex items-center gap-2">
               <DollarSign className="w-3.5 h-3.5 text-emerald-400" /> Enrollments — {formatMonthLabel(selectedMonth)}
+              {enrollLoading && <Loader2 className="w-3 h-3 animate-spin text-white/25 ml-1" />}
             </div>
             {enrollSummary && (
               <div className="flex items-center gap-3 text-xs text-white/40">
@@ -2114,6 +2134,15 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
             </div>
           </form>
           {enrollError && <div className="text-red-400 text-xs">{enrollError}</div>}
+          {enrollLoadError && (
+            <div className="flex items-center gap-3 bg-red-500/8 border border-red-500/20 rounded-xl px-4 py-3 text-red-400/80 text-xs">
+              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+              <span className="flex-1">{enrollLoadError}</span>
+              <button onClick={loadEnrollments} className="flex items-center gap-1 text-red-300 hover:text-red-200 font-semibold transition">
+                <RefreshCw className="w-3 h-3" /> Retry
+              </button>
+            </div>
+          )}
 
           {/* Leads assigned — Kuber / Both users only */}
           {isKuber && (
@@ -2192,8 +2221,13 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
               ))}
             </div>
           )}
-          {enrollSummary && enrollSummary.enrollments.length === 0 && (
+          {!enrollLoading && !enrollLoadError && enrollSummary && enrollSummary.enrollments.length === 0 && (
             <div className="text-white/25 text-sm text-center py-2">No enrollments logged this month yet.</div>
+          )}
+          {!enrollLoading && !enrollLoadError && !enrollSummary && (
+            <div className="flex items-center gap-2 text-white/20 text-xs py-2">
+              <Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading…
+            </div>
           )}
         </section>
 
