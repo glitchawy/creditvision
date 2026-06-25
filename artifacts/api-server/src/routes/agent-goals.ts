@@ -3,6 +3,7 @@ import type { Request, Response } from "express";
 import { eq } from "drizzle-orm";
 import { db, agentGoalsTable, counterUsersTable } from "@workspace/db";
 import { logger } from "../lib/logger.js";
+import { adminSecretLimiter } from "../lib/rate-limiters.js";
 
 const router = Router();
 
@@ -15,7 +16,7 @@ function requireAdmin(req: Request, res: Response): boolean {
 }
 
 /* GET /admin/agent-goals — all agent goals (admin) */
-router.get("/admin/agent-goals", async (req, res) => {
+router.get("/admin/agent-goals", adminSecretLimiter, async (req, res) => {
   if (!requireAdmin(req, res)) return;
   const users = await db.select({ id: counterUsersTable.id, username: counterUsersTable.username })
     .from(counterUsersTable).orderBy(counterUsersTable.username);
@@ -32,9 +33,9 @@ router.get("/admin/agent-goals", async (req, res) => {
 });
 
 /* PUT /admin/agent-goals/:userId — set goals for one agent (admin) */
-router.put("/admin/agent-goals/:userId", async (req, res) => {
+router.put("/admin/agent-goals/:userId", adminSecretLimiter, async (req, res) => {
   if (!requireAdmin(req, res)) return;
-  const { userId } = req.params;
+  const userId = req.params["userId"] as string;
   const { dailyCallTarget, dailyTalkMinTarget, monthlyDealTarget } = req.body as {
     dailyCallTarget?: number; dailyTalkMinTarget?: number; monthlyDealTarget?: number;
   };

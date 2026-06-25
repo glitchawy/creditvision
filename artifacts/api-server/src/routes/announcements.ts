@@ -3,6 +3,7 @@ import type { Request, Response } from "express";
 import { eq, desc } from "drizzle-orm";
 import { db, announcementsTable } from "@workspace/db";
 import { logger } from "../lib/logger.js";
+import { adminSecretLimiter } from "../lib/rate-limiters.js";
 
 const router = Router();
 
@@ -28,7 +29,7 @@ router.get("/counter/announcements", async (_req, res) => {
   }
 });
 
-router.post("/counter/admin/announcements", async (req, res) => {
+router.post("/counter/admin/announcements", adminSecretLimiter, async (req, res) => {
   if (!requireAdmin(req, res)) return;
   const { message } = req.body as { message?: string };
   if (!message?.trim()) { res.status(400).json({ error: "message required" }); return; }
@@ -41,10 +42,10 @@ router.post("/counter/admin/announcements", async (req, res) => {
   }
 });
 
-router.delete("/counter/admin/announcements/:id", async (req, res) => {
+router.delete("/counter/admin/announcements/:id", adminSecretLimiter, async (req, res) => {
   if (!requireAdmin(req, res)) return;
   try {
-    await db.update(announcementsTable).set({ isActive: false }).where(eq(announcementsTable.id, req.params.id));
+    await db.update(announcementsTable).set({ isActive: false }).where(eq(announcementsTable.id, req.params["id"] as string));
     res.json({ ok: true });
   } catch (err) {
     logger.error({ err }, "delete announcement error");

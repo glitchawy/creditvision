@@ -5,6 +5,7 @@ import { scrypt, timingSafeEqual } from "crypto";
 import { promisify } from "util";
 import bcrypt from "bcryptjs";
 import { signAgentToken, requireAgentAuth, type AuthenticatedRequest } from "../lib/require-agent-auth.js";
+import { adminSecretLimiter, loginLimiter } from "../lib/rate-limiters.js";
 import {
   db,
   counterUsersTable,
@@ -156,7 +157,7 @@ function calcKuberBonus(
 }
 
 /* ─── Admin: hash & save a plain-text password ───────────────── */
-router.post("/counter/admin/reset-password", async (req, res) => {
+router.post("/counter/admin/reset-password", adminSecretLimiter, async (req, res) => {
   const secret = process.env.SESSION_SECRET;
   if (!secret || req.headers["x-admin-secret"] !== secret) {
     res.status(401).json({ error: "Unauthorized" }); return;
@@ -177,7 +178,8 @@ router.post("/counter/admin/reset-password", async (req, res) => {
 const VALID_PLANS = ["RMS", "Kuber", "Both"] as const;
 type Plan = (typeof VALID_PLANS)[number];
 
-router.post("/counter/register", async (req, res) => {
+router.post("/counter/register", adminSecretLimiter, async (req, res) => {
+  if (!requireAdmin(req, res)) return;
   const { username, password, plan } = req.body as { username?: string; password?: string; plan?: string };
   if (!username?.trim() || !password?.trim()) {
     res.status(400).json({ error: "username and password are required" }); return;
@@ -195,7 +197,7 @@ router.post("/counter/register", async (req, res) => {
   res.status(201).json(user);
 });
 
-router.post("/counter/login", async (req, res) => {
+router.post("/counter/login", loginLimiter, async (req, res) => {
   const { username, password } = req.body as { username?: string; password?: string };
   if (!username?.trim() || !password?.trim()) {
     res.status(400).json({ error: "username and password are required" }); return;
@@ -374,8 +376,10 @@ router.patch("/counter/enrollments/:id/notes", requireAgentAuth, async (req, res
 
 /* ─── Leaderboard ────────────────────────────────────────────── */
 /* ─── Update username / password ─────────────────────────────── */
-router.patch("/counter/users/:id", async (req, res) => {
+router.patch("/counter/users/:id", requireAgentAuth, loginLimiter, async (req, res) => {
+  const agentId = (req as AuthenticatedRequest).agentId;
   const { id } = req.params;
+  if (id !== agentId) { res.status(403).json({ error: "Forbidden" }); return; }
   const { newUsername, newPassword, currentPassword } = req.body as {
     newUsername?: string; newPassword?: string; currentPassword?: string;
   };
@@ -501,7 +505,7 @@ function requireAdmin(req: Request, res: Response): boolean {
   return true;
 }
 
-router.get("/counter/admin/verify", (req, res) => {
+router.get("/counter/admin/verify", adminSecretLimiter, (req, res) => {
   if (!requireAdmin(req, res)) return;
   res.json({ ok: true });
 });
@@ -526,7 +530,7 @@ router.get("/counter/competitions", async (req, res) => {
   res.json(competitions.map((c) => ({ ...c, awards: awards.filter((a) => a.competitionId === c.id) })));
 });
 
-router.post("/counter/competitions", async (req, res) => {
+router.post("/counter/competitions", adminSecretLimiter, async (req, res) => {
   if (!requireAdmin(req, res)) return;
   const { name, description, prizeCents, month, isActive, criteriaType, criteriaValue } = req.body as {
     name?: string; description?: string; prizeCents?: number; month?: string;
@@ -541,7 +545,7 @@ router.post("/counter/competitions", async (req, res) => {
   res.json(row);
 });
 
-router.patch("/counter/competitions/:id", async (req, res) => {
+router.patch("/counter/competitions/:id", adminSecretLimiter, async (req, res) => {
   if (!requireAdmin(req, res)) return;
   const { name, description, prizeCents, month, isActive, criteriaType, criteriaValue } = req.body as {
     name?: string; description?: string; prizeCents?: number; month?: string | null;
@@ -556,18 +560,18 @@ router.patch("/counter/competitions/:id", async (req, res) => {
   if (criteriaType != null) set["criteriaType"] = criteriaType;
   if (criteriaValue != null) set["criteriaValue"] = criteriaValue;
   const [row] = await db.update(counterCompetitionsTable).set(set)
-    .where(eq(counterCompetitionsTable.id, req.params.id)).returning();
+    .where(eq(counterCompetitionsTable.id, req.params["id"] as string)).returning();
   if (!row) { res.status(404).json({ error: "Not found" }); return; }
   res.json(row);
 });
 
-router.delete("/counter/competitions/:id", async (req, res) => {
+router.delete("/counter/competitions/:id", adminSecretLimiter, async (req, res) => {
   if (!requireAdmin(req, res)) return;
-  await db.delete(counterCompetitionsTable).where(eq(counterCompetitionsTable.id, req.params.id));
+  await db.delete(counterCompetitionsTable).where(eq(counterCompetitionsTable.id, req.params["id"] as string));
   res.json({ ok: true });
 });
 
-router.post("/counter/competitions/:id/awards", async (req, res) => {
+router.post("/counter/competitions/:id/awards", adminSecretLimiter, async (req, res) => {
   if (!requireAdmin(req, res)) return;
   const { userId, month, prizeCents, notes } = req.body as {
     userId?: string; month?: string; prizeCents?: number; notes?: string;
@@ -576,15 +580,15 @@ router.post("/counter/competitions/:id/awards", async (req, res) => {
     res.status(400).json({ error: "userId, month, and prizeCents are required" }); return;
   }
   const [row] = await db.insert(counterCompetitionAwardsTable)
-    .values({ competitionId: req.params.id, userId, month, prizeCents, notes: notes ?? "" })
+    .values({ competitionId: req.params["id"] as string, userId, month, prizeCents, notes: notes ?? "" })
     .returning();
   res.json(row);
 });
 
-router.delete("/counter/competitions/awards/:awardId", async (req, res) => {
+router.delete("/counter/competitions/awards/:awardId", adminSecretLimiter, async (req, res) => {
   if (!requireAdmin(req, res)) return;
   await db.delete(counterCompetitionAwardsTable)
-    .where(eq(counterCompetitionAwardsTable.id, req.params.awardId));
+    .where(eq(counterCompetitionAwardsTable.id, req.params["awardId"] as string));
   res.json({ ok: true });
 });
 

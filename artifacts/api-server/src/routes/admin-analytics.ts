@@ -1,6 +1,7 @@
 import { Router } from "express";
 import type { Request, Response } from "express";
 import { eq, and, desc, gte } from "drizzle-orm";
+import { adminSecretLimiter } from "../lib/rate-limiters.js";
 import {
   db,
   counterUsersTable,
@@ -35,7 +36,7 @@ function dateMinus30(): string {
 }
 
 /* GET /admin/analytics — full analytics payload */
-router.get("/admin/analytics", async (req, res) => {
+router.get("/admin/analytics", adminSecretLimiter, async (req, res) => {
   if (!requireAdmin(req, res)) return;
 
   const month = (req.query.month as string) || monthKey();
