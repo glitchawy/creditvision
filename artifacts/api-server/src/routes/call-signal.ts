@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { requireAgentAuth } from "../lib/require-agent-auth.js";
 
 interface SignalState {
   event: "call_start" | "call_end";
@@ -29,8 +30,8 @@ router.post("/counter/call-signal", (req, res) => {
   res.json({ ok: true });
 });
 
-router.get("/counter/call-signal/:userId", (req, res) => {
-  const state = signals.get(req.params.userId);
+router.get("/counter/call-signal/:userId", requireAgentAuth, (req, res) => {
+  const state = signals.get(req.params["userId"] as string);
   if (!state || Date.now() - state.updatedAt > 60_000) {
     res.json({ event: "idle", updatedAt: 0 });
     return;

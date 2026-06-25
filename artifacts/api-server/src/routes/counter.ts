@@ -413,7 +413,7 @@ router.patch("/counter/users/:id", requireAgentAuth, loginLimiter, async (req, r
   res.json(updated);
 });
 
-router.get("/counter/leaderboard", async (req, res) => {
+router.get("/counter/leaderboard", requireAgentAuth, async (req, res) => {
   const month = (req.query.month as string) || monthKey();
   const today = todayKey();
 

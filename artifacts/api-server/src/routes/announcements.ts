@@ -4,6 +4,7 @@ import { eq, desc } from "drizzle-orm";
 import { db, announcementsTable } from "@workspace/db";
 import { logger } from "../lib/logger.js";
 import { adminSecretLimiter } from "../lib/rate-limiters.js";
+import { requireAgentAuth } from "../lib/require-agent-auth.js";
 
 const router = Router();
 
@@ -15,7 +16,7 @@ function requireAdmin(req: Request, res: Response): boolean {
   return true;
 }
 
-router.get("/counter/announcements", async (_req, res) => {
+router.get("/counter/announcements", requireAgentAuth, async (_req, res) => {
   try {
     const rows = await db
       .select()

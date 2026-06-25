@@ -164,7 +164,12 @@ export default function Leaderboard() {
 
   const { data: entries = [], isLoading, isFetching, refetch } = useQuery<LeaderboardEntry[]>({
     queryKey: ["leaderboard", month],
-    queryFn: async () => { const r = await fetch(`/api/counter/leaderboard?month=${month}`); return r.json(); },
+    queryFn: async () => {
+      const token = (() => { try { return (JSON.parse(localStorage.getItem(SESSION_KEY) ?? "{}") as { token?: string }).token; } catch { return undefined; } })();
+      const headers: HeadersInit = token ? { Authorization: `Bearer ${token}` } : {};
+      const r = await fetch(`/api/counter/leaderboard?month=${month}`, { headers });
+      return r.json();
+    },
     refetchInterval: 30_000,
   });
 

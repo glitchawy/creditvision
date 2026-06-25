@@ -69,7 +69,9 @@ function GoalBar({ value, max, color = "bg-sky-500" }: { value: number; max: num
 function BroadcastBoard({ dismissed, onDismiss }: { dismissed: Set<string>; onDismiss: (id: string) => void }) {
   const [items, setItems] = useState<Announcement[]>([]);
   useEffect(() => {
-    fetch("/api/counter/announcements")
+    const token = (() => { try { return (JSON.parse(localStorage.getItem("counter-session-v1") ?? "{}") as { token?: string }).token; } catch { return undefined; } })();
+    const headers: HeadersInit = token ? { Authorization: `Bearer ${token}` } : {};
+    fetch("/api/counter/announcements", { headers })
       .then(r => r.ok ? r.json() : [])
       .then((d: unknown) => setItems(Array.isArray(d) ? (d as Announcement[]) : []))
       .catch(() => {});

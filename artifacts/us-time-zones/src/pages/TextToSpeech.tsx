@@ -266,7 +266,8 @@ export default function SpeechTools() {
     if (!autoMode || !signalCode) return;
     const id = setInterval(async () => {
       try {
-        const res  = await fetch(`/api/counter/call-signal/${encodeURIComponent(signalCode)}`);
+        const _token = (() => { try { return (JSON.parse(localStorage.getItem("counter-session-v1") ?? "{}") as { token?: string }).token; } catch { return undefined; } })();
+        const res  = await fetch(`/api/counter/call-signal/${encodeURIComponent(signalCode)}`, { headers: _token ? { Authorization: `Bearer ${_token}` } : {} });
         const data = await res.json() as { event: string; updatedAt: number };
         if (data.updatedAt <= lastSignalAtRef.current) return;
         if (data.event === "call_start" && !callActiveRef.current) {
