@@ -45,7 +45,7 @@ router.post("/summarize", requireAgentAuth, aiRateLimit, async (req, res) => {
   });
 
   const choice = completion.choices[0];
-  logger.info({ finish_reason: choice?.finish_reason, content: choice?.message?.content, language }, "summarize completion");
+  logger.info({ finish_reason: choice?.finish_reason, language }, "summarize completion");
   const summary = choice?.message?.content?.trim() ?? "";
   res.json({ summary });
 });

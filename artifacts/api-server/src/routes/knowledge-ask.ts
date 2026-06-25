@@ -150,7 +150,7 @@ router.post("/knowledge/ask", requireAgentAuth, aiRateLimit, async (req, res) =>
       }
     }
 
-    logger.info({ question: question?.trim() ?? "(image only)", backend, length: fullContent.length }, "knowledge-ask completion");
+    logger.info({ backend, length: fullContent.length }, "knowledge-ask completion");
     res.write("data: [DONE]\n\n");
     res.end();
   } catch (err) {
