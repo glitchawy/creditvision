@@ -168,7 +168,9 @@ export default function Leaderboard() {
       const token = (() => { try { return (JSON.parse(localStorage.getItem(SESSION_KEY) ?? "{}") as { token?: string }).token; } catch { return undefined; } })();
       const headers: HeadersInit = token ? { Authorization: `Bearer ${token}` } : {};
       const r = await fetch(`/api/counter/leaderboard?month=${month}`, { headers });
-      return r.json();
+      if (!r.ok) return [];
+      const data: unknown = await r.json();
+      return Array.isArray(data) ? data as LeaderboardEntry[] : [];
     },
     refetchInterval: 30_000,
   });
