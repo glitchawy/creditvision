@@ -249,6 +249,13 @@ function AIChatPanel() {
         headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify({ question: q }),
       });
+      if (resp.status === 401) {
+        localStorage.removeItem(SESSION_KEY);
+        window.dispatchEvent(new Event("storage"));
+        setMsgs(m => m.slice(0, -1));
+        setStreaming(false);
+        return;
+      }
       const reader = resp.body?.getReader();
       const decoder = new TextDecoder();
       let buf = "";

@@ -889,6 +889,12 @@ function AIAssistantTab() {
         }),
       });
 
+      if (resp.status === 401) {
+        localStorage.removeItem("counter-session-v1");
+        window.dispatchEvent(new Event("storage"));
+        setMessages(prev => prev.filter(m => m.id !== assistantId && m.id !== userMsg.id));
+        return;
+      }
       if (!resp.ok || !resp.body) throw new Error("Request failed");
 
       const reader = resp.body.getReader();
