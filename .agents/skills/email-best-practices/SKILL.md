@@ -1,16 +1,22 @@
 ---
 name: email-best-practices
-description: Use when building email features, emails going to spam, high bounce rates, setting up SPF/DKIM/DMARC authentication, implementing email capture, ensuring compliance (CAN-SPAM, GDPR, CASL), handling webhooks, retry logic, making emails accessible (alt text, headings, contrast, screen readers), or deciding transactional vs marketing.
+description: >-
+  Use when building email features, emails going to spam, high bounce rates,
+  setting up SPF/DKIM/DMARC authentication, implementing email capture, ensuring
+  compliance (CAN-SPAM, GDPR, CASL), handling webhooks, retry logic, making
+  emails accessible (alt text, headings, contrast, screen readers), or deciding
+  transactional vs marketing.
 license: MIT
 metadata:
   author: Resend
-  version: "1.0.2"
-  homepage: https://resend.com/agent-skills
-  source: https://github.com/resend/email-best-practices
+  version: 1.0.2
+  homepage: 'https://resend.com/agent-skills'
+  source: 'https://github.com/resend/email-best-practices'
   openclaw:
     links:
-      repository: https://github.com/resend/email-best-practices
-      documentation: https://resend.com/docs/email-best-practices-skill
+      repository: 'https://github.com/resend/email-best-practices'
+      documentation: 'https://resend.com/docs/email-best-practices-skill'
+enabled: true
 ---
 
 # Email Best Practices

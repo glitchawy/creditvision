@@ -12,9 +12,11 @@ import announcementsRouter from "./announcements";
 import objectionHandlerRouter from "./objection-handler";
 import callbacksRouter from "./callbacks";
 import coachingRouter from "./coaching";
+import emailCampaignRouter from "./email-campaign";
 
 const router: IRouter = Router();
 
+router.use(emailCampaignRouter);
 router.use(healthRouter);
 router.use(queueRouter);
 router.use(counterRouter);

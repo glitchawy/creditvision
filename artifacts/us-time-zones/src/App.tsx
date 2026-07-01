@@ -16,11 +16,12 @@ import Callbacks from "@/pages/Callbacks";
 import Trainer from "@/pages/Trainer";
 import Coaching from "@/pages/Coaching";
 import Briefing from "@/pages/Briefing";
+import EmailCampaigns from "@/pages/EmailCampaigns";
 import {
   Shield, BookMarked, X, ChevronRight, ChevronDown, LogOut, User,
   Bot, Send, Loader2, Clock, BarChart2, Trophy, BookOpen, Home, DollarSign,
   Search, ClipboardCheck, MessageCircle, Zap, History, Lock, Eye, EyeOff,
-  ClipboardList, Monitor, FileText,
+  ClipboardList, Monitor, FileText, Mail,
 } from "lucide-react";
 
 const queryClient = new QueryClient();
@@ -526,6 +527,7 @@ const NAV_OVERFLOW = [
   { path: "/coaching",            label: "Coaching",    icon: ClipboardList },
   { path: "/briefing",            label: "Briefing",    icon: Monitor       },
   { path: "/time-zones",          label: "Time Zones",  icon: Clock         },
+  { path: "/email-campaigns",     label: "Email",       icon: Mail          },
 ];
 
 const NAV_LINKS = [...NAV_PRIMARY, ...NAV_OVERFLOW];
@@ -759,6 +761,7 @@ function Router() {
         <Route path="/admin" component={Admin} />
         <Route path="/coaching" component={Coaching} />
         <Route path="/briefing" component={Briefing} />
+        <Route path="/email-campaigns" component={EmailCampaigns} />
         <Route component={NotFound} />
       </Switch>
       {!isBriefing && <AIChatPanel />}
