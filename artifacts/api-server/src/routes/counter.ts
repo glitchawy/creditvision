@@ -261,11 +261,14 @@ router.get("/counter/users/:userId/leads", requireAgentAuth, async (req, res) =>
 router.put("/counter/users/:userId/leads", requireAgentAuth, async (req, res) => {
   const agentId = (req as AuthenticatedRequest).agentId;
   if (req.params.userId !== agentId) { res.status(403).json({ error: "Forbidden" }); return; }
-  const { leadsAssigned } = req.body as { leadsAssigned?: number };
+  const { leadsAssigned, month: requestedMonth } = req.body as { leadsAssigned?: number; month?: string };
   if (leadsAssigned == null || leadsAssigned < 0) {
     res.status(400).json({ error: "leadsAssigned must be a non-negative number" }); return;
   }
-  const month = monthKey();
+  if (requestedMonth != null && !/^\d{4}-\d{2}$/.test(requestedMonth)) {
+    res.status(400).json({ error: "month must be in YYYY-MM format" }); return;
+  }
+  const month = requestedMonth || monthKey();
   const [row] = await db.insert(counterMonthlyLeadsTable)
     .values({ userId: req.params.userId, month, leadsAssigned })
     .onConflictDoUpdate({

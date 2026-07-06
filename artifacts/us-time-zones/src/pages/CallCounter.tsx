@@ -1625,7 +1625,7 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
     if (isNaN(n) || n < 0) return;
     setLeadsSaving(true);
     try {
-      await apiPut(`/counter/users/${session.id}/leads`, { leadsAssigned: n });
+      await apiPut(`/counter/users/${session.id}/leads`, { leadsAssigned: n, month: selectedMonth });
       setLeadsInput("");
       loadEnrollments();
     } finally { setLeadsSaving(false); }
@@ -2149,15 +2149,20 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
           {/* Leads assigned — Kuber / Both users only */}
           {isKuber && (
             <div className="flex flex-col gap-2 border-t border-white/6 pt-4">
-              <div className="text-[10px] font-bold text-violet-400/70 uppercase tracking-widest">Kuber — Leads Assigned This Month</div>
+              <div className="text-[10px] font-bold text-violet-400/70 uppercase tracking-widest">Kuber — Leads Assigned for {formatMonthLabel(selectedMonth)}</div>
               <div className="flex items-center gap-3 text-xs text-white/40">
                 <span>Current: <span className="text-violet-300 font-bold">{enrollSummary?.leadsAssigned ?? 0}</span> leads</span>
                 {enrollSummary && enrollSummary.leadsAssigned > 0 && (
                   <span>→ <span className="text-violet-300 font-bold">{enrollSummary.kuberBonus?.conversionRate.toFixed(1) ?? "0.0"}%</span> conversion rate</span>
                 )}
               </div>
+              {isPastMonth && (
+                <div className="text-[11px] text-amber-400/80 bg-amber-500/10 border border-amber-500/20 rounded-lg px-3 py-2">
+                  You're viewing {formatMonthLabel(selectedMonth)} — updates here only change this month's leads count, not the current month.
+                </div>
+              )}
               <form onSubmit={saveLeads} className="flex gap-2">
-                <input type="number" min={0} placeholder="Total leads assigned this month"
+                <input type="number" min={0} placeholder={`Total leads assigned for ${formatMonthLabel(selectedMonth)}`}
                   value={leadsInput} onChange={(e) => setLeadsInput(e.target.value)}
                   className="flex-1 bg-[#0f1f38] border border-violet-500/30 rounded-xl px-4 py-3 text-white placeholder-white/20 focus:outline-none focus:border-violet-500 transition font-semibold" />
                 <button type="submit" disabled={leadsSaving || !leadsInput}
