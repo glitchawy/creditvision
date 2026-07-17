@@ -17,6 +17,11 @@ async function apiPost(path: string, body: object): Promise<unknown> {
     headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     body: JSON.stringify(body),
   });
+  if (r.status === 401) {
+    localStorage.removeItem(SESSION_KEY);
+    window.dispatchEvent(new Event("storage"));
+    throw new Error("Session expired — please sign in again.");
+  }
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error((data as { error?: string }).error ?? `HTTP ${r.status}`);
   return data;
