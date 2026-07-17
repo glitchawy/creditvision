@@ -292,3 +292,27 @@
     inset: -1px;
   }
 }
+
+@media print {
+  /* Preserve dark UI colours exactly as rendered */
+  * {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  /* Page margins */
+  @page { margin: 0.4in 0.4in; }
+
+  /* Hide app chrome and interactive controls */
+  .no-print { display: none !important; }
+  .sticky { display: none !important; }
+
+  /* Avoid breaking cards, charts, and tables across pages */
+  .print-avoid-break { break-inside: avoid; page-break-inside: avoid; }
+
+  /* Let the campaign dashboard use the full page width */
+  .max-w-7xl { max-width: 100% !important; padding: 0 !important; }
+
+  /* Recharts SVGs should honour their container */
+  .recharts-wrapper svg { overflow: visible !important; }
+}

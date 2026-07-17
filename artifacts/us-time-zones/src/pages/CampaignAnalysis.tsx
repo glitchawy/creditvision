@@ -3,7 +3,7 @@ import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell,
   RadarChart, Radar, PolarGrid, PolarAngleAxis,
 } from "recharts";
-import { FileSpreadsheet, AlertTriangle, Users, PhoneCall, Clock, TrendingUp, Filter } from "lucide-react";
+import { FileSpreadsheet, AlertTriangle, Users, PhoneCall, Clock, TrendingUp, Filter, Printer } from "lucide-react";
 
 const SESSION_KEY = "counter-session-v1";
 function getToken(): string | undefined {
@@ -307,7 +307,7 @@ function Dashboard({ data, agents, onReset }: { data: ParseResult; agents: strin
             Detected columns: {data.columns.slice(0, 8).join(", ")}{data.columns.length > 8 ? ` +${data.columns.length - 8} more` : ""}
           </div>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 no-print">
           {/* Agent filter */}
           {agents.length > 0 && (
             <div className="flex items-center gap-2 bg-[#0a1628] border border-white/10 rounded-xl px-3 py-2">
@@ -322,10 +322,20 @@ function Dashboard({ data, agents, onReset }: { data: ParseResult; agents: strin
               </select>
             </div>
           )}
+          <button
+            onClick={() => window.print()}
+            className="flex items-center gap-2 bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold px-4 py-2 rounded-xl transition"
+          >
+            <Printer className="w-3.5 h-3.5" /> Save as PDF
+          </button>
           <button onClick={onReset} className="text-xs text-white/30 hover:text-white/60 transition px-3 py-2 rounded-xl border border-white/10">
             Upload new file
           </button>
         </div>
+        {/* Print-only agent label */}
+        {selectedAgent !== "All" && (
+          <div className="hidden print:block text-sm text-white/60 mt-1">Agent: <span className="font-bold text-white">{selectedAgent}</span></div>
+        )}
       </div>
 
       {/* Disclaimer */}
@@ -335,7 +345,7 @@ function Dashboard({ data, agents, onReset }: { data: ParseResult; agents: strin
       </div>
 
       {/* KPI row */}
-      <div className="flex gap-3 flex-wrap">
+      <div className="flex gap-3 flex-wrap print-avoid-break">
         <KpiCard label="Total Leads"     value={a.total}            icon={Users}      color="#38bdf8" />
         <KpiCard label="Lead Stage"      value={a.leadStageCount}   icon={TrendingUp}  color="#34d399" />
         <KpiCard label="Connected People"value={a.connected}         icon={PhoneCall}   color="#a78bfa" />
@@ -343,7 +353,7 @@ function Dashboard({ data, agents, onReset }: { data: ParseResult; agents: strin
       </div>
 
       {/* Status + Stage tables */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 print-avoid-break">
         {/* Status summary */}
         <div className="lg:col-span-2 bg-[#0a1628] border border-white/8 rounded-2xl p-5">
           <SectionTitle>Core Status Summary</SectionTitle>
@@ -413,7 +423,7 @@ function Dashboard({ data, agents, onReset }: { data: ParseResult; agents: strin
       </div>
 
       {/* Action Queues */}
-      <div className="bg-[#0a1628] border border-white/8 rounded-2xl p-5">
+      <div className="bg-[#0a1628] border border-white/8 rounded-2xl p-5 print-avoid-break">
         <SectionTitle>Action Queues</SectionTitle>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
           {a.actionQueues.map(q => (
@@ -430,7 +440,7 @@ function Dashboard({ data, agents, onReset }: { data: ParseResult; agents: strin
       </div>
 
       {/* Connected People Status + chart */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 print-avoid-break">
         <div className="bg-[#0a1628] border border-white/8 rounded-2xl p-5">
           <SectionTitle>Connected People Status</SectionTitle>
           <div className="text-[10px] text-white/25 mb-3">Excludes Attempting Contact, BadPhoneNumber, NON-ENGLISH</div>
@@ -479,7 +489,7 @@ function Dashboard({ data, agents, onReset }: { data: ParseResult; agents: strin
       </div>
 
       {/* All Leads by Status — full horizontal bar */}
-      <div className="bg-[#0a1628] border border-white/8 rounded-2xl p-5">
+      <div className="bg-[#0a1628] border border-white/8 rounded-2xl p-5 print-avoid-break">
         <SectionTitle>All Leads by Status</SectionTitle>
         <div className="h-72">
           <ResponsiveContainer width="100%" height="100%">
@@ -494,7 +504,7 @@ function Dashboard({ data, agents, onReset }: { data: ParseResult; agents: strin
       </div>
 
       {/* Team Performance */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 print-avoid-break">
         <div className="bg-[#0a1628] border border-white/8 rounded-2xl p-5">
           <SectionTitle>Team Performance Summary</SectionTitle>
           <table className="w-full text-xs">
@@ -545,7 +555,7 @@ function Dashboard({ data, agents, onReset }: { data: ParseResult; agents: strin
 
       {/* Call Activity Alert */}
       {a.urgentLeads.length > 0 && (
-        <div className="bg-[#0a1628] border border-amber-500/20 rounded-2xl p-5">
+        <div className="bg-[#0a1628] border border-amber-500/20 rounded-2xl p-5 print-avoid-break">
           <SectionTitle>Call Activity Alert — Leads Needing Urgent Follow-Up</SectionTitle>
           <div className="text-[10px] text-white/30 mb-3">3+ days old with ≤2 calls — these are going cold</div>
           <div className="flex gap-6 mb-4 flex-wrap">
@@ -598,7 +608,7 @@ function Dashboard({ data, agents, onReset }: { data: ParseResult; agents: strin
       )}
 
       {/* Call Distribution + Avg by Age */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 print-avoid-break">
         <div className="bg-[#0a1628] border border-white/8 rounded-2xl p-5">
           <SectionTitle>Call Activity Distribution</SectionTitle>
           <table className="w-full text-xs">
