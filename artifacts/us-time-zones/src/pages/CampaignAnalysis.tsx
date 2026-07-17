@@ -298,7 +298,7 @@ function Dashboard({ data, agents, onReset }: { data: ParseResult; agents: strin
   const allStatusData = a.statusSummary.map(s => ({ name: s.status, value: s.count }));
 
   return (
-    <div className="flex flex-col gap-6 pb-10">
+    <div id="campaign-print-root" className="flex flex-col gap-6 pb-10">
       {/* Header */}
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div>
