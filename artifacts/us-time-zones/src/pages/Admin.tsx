@@ -1239,10 +1239,515 @@ function AgentTrends({ adminPw }: { adminPw: string }) {
   );
 }
 
+/* ─── Competition Management ─────────────────────────────────────── */
+interface CompFull {
+  id: string; name: string; description: string; prizeCents: number;
+  month: string | null; isActive: boolean; criteriaType: string; criteriaValue: number;
+  awards: { id: string; userId: string; username: string; prizeCents: number; notes: string; awardedAt: string; month: string }[];
+}
+interface SimpleUser { id: string; username: string; plan: string; }
+
+function CompModal({
+  initial, onSave, onClose, saving, error,
+}: {
+  initial: Partial<CompFull>;
+  onSave: (v: { name: string; description: string; prizeCents: number; month: string | null; isActive: boolean; criteriaType: string; criteriaValue: number }) => void;
+  onClose: () => void;
+  saving: boolean;
+  error: string;
+}) {
+  const [name, setName]               = useState(initial.name ?? "");
+  const [description, setDescription] = useState(initial.description ?? "");
+  const [prize, setPrize]             = useState(String((initial.prizeCents ?? 0) / 100));
+  const [month, setMonth]             = useState(initial.month ?? new Date().toISOString().slice(0,7));
+  const [isActive, setIsActive]       = useState(initial.isActive ?? true);
+  const [criteriaType, setCriteriaType] = useState(initial.criteriaType ?? "manual");
+  const [criteriaValue, setCriteriaValue] = useState(String(initial.criteriaValue ?? 0));
+
+  function submit(e: React.FormEvent) {
+    e.preventDefault();
+    onSave({
+      name: name.trim(), description: description.trim(),
+      prizeCents: Math.round(parseFloat(prize || "0") * 100),
+      month: month || null, isActive,
+      criteriaType, criteriaValue: parseInt(criteriaValue || "0"),
+    });
+  }
+
+  const criteriaOptions = [
+    { value: "manual",           label: "Manual (admin picks winners)" },
+    { value: "min_deals",        label: "Min. total deals" },
+    { value: "min_rms_deals",    label: "Min. RMS deals" },
+    { value: "min_kuber_deals",  label: "Min. Kuber deals" },
+    { value: "min_debt_dollars", label: "Min. debt enrolled ($)" },
+    { value: "min_calls_today",  label: "Min. calls today" },
+    { value: "min_conversion",   label: "Min. conversion %" },
+  ];
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4">
+      <div className="w-full max-w-md bg-[#0d1b30] border border-white/10 rounded-2xl shadow-2xl overflow-hidden">
+        <div className="flex items-center gap-2 px-6 py-4 border-b border-white/8">
+          <Trophy className="w-4 h-4 text-amber-400" />
+          <span className="font-bold text-white text-sm">{initial.id ? "Edit Competition" : "New Competition"}</span>
+          <button onClick={onClose} className="ml-auto text-white/25 hover:text-white/60 transition"><X className="w-4 h-4" /></button>
+        </div>
+        <form onSubmit={submit} className="px-6 py-5 flex flex-col gap-4 max-h-[80vh] overflow-y-auto">
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[11px] font-bold uppercase tracking-widest text-white/35">Name *</label>
+            <input type="text" value={name} onChange={e => setName(e.target.value)} required
+              className="w-full bg-white/5 border border-white/10 focus:border-sky-500/50 rounded-xl px-4 py-2.5 text-sm text-white placeholder-white/20 focus:outline-none transition" />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[11px] font-bold uppercase tracking-widest text-white/35">Description</label>
+            <textarea value={description} onChange={e => setDescription(e.target.value)} rows={2}
+              className="w-full bg-white/5 border border-white/10 focus:border-sky-500/50 rounded-xl px-4 py-2.5 text-sm text-white placeholder-white/20 focus:outline-none transition resize-none" />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="flex flex-col gap-1.5">
+              <label className="text-[11px] font-bold uppercase tracking-widest text-white/35">Prize ($)</label>
+              <input type="number" min="0" step="0.01" value={prize} onChange={e => setPrize(e.target.value)}
+                className="w-full bg-white/5 border border-white/10 focus:border-amber-500/50 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none transition" />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <label className="text-[11px] font-bold uppercase tracking-widest text-white/35">Month</label>
+              <input type="month" value={month} onChange={e => setMonth(e.target.value)}
+                className="w-full bg-white/5 border border-white/10 focus:border-sky-500/50 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none transition" />
+            </div>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[11px] font-bold uppercase tracking-widest text-white/35">Eligibility Criteria</label>
+            <select value={criteriaType} onChange={e => setCriteriaType(e.target.value)}
+              className="w-full bg-white/5 border border-white/10 focus:border-sky-500/50 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none transition">
+              {criteriaOptions.map(o => <option key={o.value} value={o.value} className="bg-[#0d1b30]">{o.label}</option>)}
+            </select>
+          </div>
+          {criteriaType !== "manual" && (
+            <div className="flex flex-col gap-1.5">
+              <label className="text-[11px] font-bold uppercase tracking-widest text-white/35">Criteria Value</label>
+              <input type="number" min="0" value={criteriaValue} onChange={e => setCriteriaValue(e.target.value)}
+                className="w-full bg-white/5 border border-white/10 focus:border-sky-500/50 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none transition" />
+            </div>
+          )}
+          <div className="flex items-center gap-3">
+            <button type="button" onClick={() => setIsActive(v => !v)}
+              className={`w-9 h-5 rounded-full border transition-colors relative ${isActive ? "bg-emerald-600 border-emerald-500" : "bg-white/10 border-white/15"}`}>
+              <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white transition-all ${isActive ? "left-4" : "left-0.5"}`} />
+            </button>
+            <span className="text-sm text-white/50">{isActive ? "Active" : "Inactive"}</span>
+          </div>
+          {error && <p className="text-rose-400 text-xs bg-rose-500/8 border border-rose-500/20 rounded-lg px-3 py-2">{error}</p>}
+          <div className="flex gap-2 pt-1">
+            <button type="button" onClick={onClose} className="flex-1 py-2.5 rounded-xl text-xs font-bold border border-white/10 text-white/40 hover:bg-white/5 transition">Cancel</button>
+            <button type="submit" disabled={saving || !name.trim()}
+              className="flex-1 py-2.5 rounded-xl text-xs font-bold bg-amber-600 hover:bg-amber-500 disabled:opacity-40 text-white transition flex items-center justify-center gap-1.5">
+              {saving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+              {saving ? "Saving…" : "Save"}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function AwardModal({
+  competition, users, adminPw, month, onClose, onDone,
+}: {
+  competition: CompFull;
+  users: SimpleUser[];
+  adminPw: string;
+  month: string;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const [selected, setSelected]   = useState<Set<string>>(new Set());
+  const [prizes, setPrizes]       = useState<Record<string, string>>({});
+  const [notes, setNotes]         = useState<Record<string, string>>({});
+  const [saving, setSaving]       = useState(false);
+  const [error, setError]         = useState("");
+  const [search, setSearch]       = useState("");
+  const [awardMonth, setAwardMonth] = useState(month);
+
+  const defaultPrize = String((competition.prizeCents) / 100);
+
+  const alreadyAwarded = new Set(
+    competition.awards.filter(a => a.month === awardMonth || competition.awards.some(x => x.userId === a.userId && x.month === awardMonth)).map(a => a.userId)
+  );
+  const alreadyAwardedThisMonth = new Set(
+    competition.awards.filter(a => a.month === awardMonth).map(a => a.userId)
+  );
+
+  const filtered = users.filter(u =>
+    u.username.toLowerCase().includes(search.toLowerCase())
+  );
+
+  function toggle(id: string) {
+    setSelected(prev => {
+      const next = new Set(prev);
+      next.has(id) ? next.delete(id) : next.add(id);
+      return next;
+    });
+  }
+
+  async function submit() {
+    if (selected.size === 0) { setError("Select at least one winner"); return; }
+    setSaving(true); setError("");
+    const awards = Array.from(selected).map(uid => ({
+      userId: uid,
+      prizeCents: Math.round(parseFloat(prizes[uid] || defaultPrize) * 100),
+      notes: notes[uid] ?? "",
+    }));
+    try {
+      const r = await fetch(`/api/counter/competitions/${competition.id}/awards/bulk`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-admin-secret": adminPw },
+        body: JSON.stringify({ awards, month: awardMonth }),
+      });
+      if (!r.ok) {
+        const d = await r.json() as { error?: string };
+        setError(d.error ?? "Failed to award winners"); return;
+      }
+      onDone();
+    } catch { setError("Connection error"); }
+    finally { setSaving(false); }
+  }
+
+  async function deleteAward(awardId: string) {
+    await fetch(`/api/counter/competitions/awards/${awardId}`, {
+      method: "DELETE", headers: { "x-admin-secret": adminPw },
+    });
+    onDone();
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4">
+      <div className="w-full max-w-lg bg-[#0d1b30] border border-white/10 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+        {/* Header */}
+        <div className="flex items-center gap-2 px-6 py-4 border-b border-white/8 shrink-0">
+          <Trophy className="w-4 h-4 text-amber-400" />
+          <div className="flex-1 min-w-0">
+            <p className="font-bold text-white text-sm truncate">{competition.name}</p>
+            <p className="text-[11px] text-white/30">Award winners — default prize: <span className="text-amber-300 font-bold">{fmt$((competition.prizeCents))}</span></p>
+          </div>
+          <button onClick={onClose} className="text-white/25 hover:text-white/60 transition shrink-0"><X className="w-4 h-4" /></button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto">
+          {/* Month + search */}
+          <div className="px-6 pt-4 pb-3 flex flex-col gap-3">
+            <div className="flex items-center gap-2">
+              <label className="text-[11px] font-bold text-white/35 uppercase tracking-widest shrink-0">Award Month</label>
+              <input type="month" value={awardMonth} onChange={e => setAwardMonth(e.target.value)}
+                className="bg-white/5 border border-white/10 focus:border-sky-500/50 rounded-xl px-3 py-1.5 text-sm text-white focus:outline-none transition" />
+            </div>
+            <input type="text" value={search} onChange={e => setSearch(e.target.value)}
+              placeholder="Search agents…"
+              className="w-full bg-white/5 border border-white/10 focus:border-sky-500/40 rounded-xl px-4 py-2 text-sm text-white placeholder-white/20 focus:outline-none transition" />
+            <div className="flex items-center gap-2 text-xs text-white/30">
+              <span>{selected.size} selected</span>
+              <button onClick={() => setSelected(new Set(filtered.map(u => u.id)))}
+                className="text-sky-400 hover:text-sky-300 transition">Select all</button>
+              <span>·</span>
+              <button onClick={() => setSelected(new Set())}
+                className="text-white/30 hover:text-white/60 transition">Clear</button>
+            </div>
+          </div>
+
+          {/* Agent list */}
+          <div className="px-6 pb-4 flex flex-col gap-2">
+            {filtered.map(u => {
+              const isChecked = selected.has(u.id);
+              const alreadyThis = alreadyAwardedThisMonth.has(u.id);
+              return (
+                <div key={u.id} className={`rounded-xl border transition-colors ${isChecked ? "border-amber-500/40 bg-amber-500/5" : "border-white/8 bg-white/2 hover:bg-white/4"}`}>
+                  <div className="flex items-center gap-3 px-4 py-3">
+                    <button type="button" onClick={() => toggle(u.id)}
+                      className={`w-5 h-5 rounded-md border-2 flex items-center justify-center shrink-0 transition-colors ${isChecked ? "bg-amber-500 border-amber-400" : "border-white/20 hover:border-white/40"}`}>
+                      {isChecked && <Check className="w-3 h-3 text-white" />}
+                    </button>
+                    <div className="flex-1 min-w-0">
+                      <span className="text-sm font-semibold text-white">{u.username}</span>
+                      <span className={`ml-2 text-[10px] font-bold px-1.5 py-0.5 rounded-full border ${
+                        u.plan === "RMS" ? "bg-sky-500/15 border-sky-500/30 text-sky-300" :
+                        u.plan === "Kuber" ? "bg-violet-500/15 border-violet-500/30 text-violet-300" :
+                        "bg-amber-500/15 border-amber-500/30 text-amber-300"
+                      }`}>{u.plan}</span>
+                      {alreadyThis && <span className="ml-2 text-[10px] text-amber-400/80">already awarded this month</span>}
+                    </div>
+                  </div>
+                  {isChecked && (
+                    <div className="px-4 pb-3 flex flex-col gap-2">
+                      <div className="flex gap-2">
+                        <div className="flex-1 flex flex-col gap-1">
+                          <label className="text-[10px] font-bold text-white/30 uppercase tracking-widest">Prize ($)</label>
+                          <input type="number" min="0" step="0.01"
+                            value={prizes[u.id] ?? defaultPrize}
+                            onChange={e => setPrizes(p => ({ ...p, [u.id]: e.target.value }))}
+                            className="w-full bg-white/5 border border-white/10 focus:border-amber-500/40 rounded-lg px-3 py-1.5 text-sm text-white focus:outline-none transition" />
+                        </div>
+                        <div className="flex-1 flex flex-col gap-1">
+                          <label className="text-[10px] font-bold text-white/30 uppercase tracking-widest">Notes (optional)</label>
+                          <input type="text"
+                            value={notes[u.id] ?? ""}
+                            onChange={e => setNotes(n => ({ ...n, [u.id]: e.target.value }))}
+                            placeholder="e.g. 1st place"
+                            className="w-full bg-white/5 border border-white/10 focus:border-sky-500/40 rounded-lg px-3 py-1.5 text-sm text-white placeholder-white/20 focus:outline-none transition" />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+            {filtered.length === 0 && <p className="text-sm text-white/20 text-center py-6">No agents found</p>}
+          </div>
+
+          {/* Existing awards */}
+          {competition.awards.length > 0 && (
+            <div className="px-6 pb-5">
+              <p className="text-[11px] font-bold text-white/25 uppercase tracking-widest mb-2">Existing Awards (all months)</p>
+              <div className="flex flex-col gap-1.5">
+                {competition.awards.map(a => (
+                  <div key={a.id} className="flex items-center gap-2 bg-white/3 border border-white/8 rounded-lg px-3 py-2">
+                    <span className="text-sm text-white/70 font-semibold">{a.username}</span>
+                    <span className="text-xs text-white/30">{a.month}</span>
+                    <span className="text-amber-300 font-bold text-sm">{fmt$(a.prizeCents)}</span>
+                    {a.notes && <span className="text-white/25 text-xs truncate">{a.notes}</span>}
+                    <button onClick={() => deleteAward(a.id)} className="ml-auto text-white/20 hover:text-rose-400 transition">
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Footer */}
+        <div className="px-6 py-4 border-t border-white/8 shrink-0">
+          {error && <p className="text-rose-400 text-xs mb-3">{error}</p>}
+          <div className="flex gap-2">
+            <button onClick={onClose} className="flex-1 py-2.5 rounded-xl text-xs font-bold border border-white/10 text-white/40 hover:bg-white/5 transition">Cancel</button>
+            <button onClick={submit} disabled={saving || selected.size === 0}
+              className="flex-1 py-2.5 rounded-xl text-xs font-bold bg-amber-600 hover:bg-amber-500 disabled:opacity-40 text-white transition flex items-center justify-center gap-1.5">
+              {saving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Trophy className="w-3.5 h-3.5" />}
+              {saving ? "Awarding…" : `Award ${selected.size} winner${selected.size !== 1 ? "s" : ""}`}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function CompetitionManagement({ adminPw }: { adminPw: string }) {
+  const [month, setMonth]             = useState(() => new Date().toISOString().slice(0, 7));
+  const [comps, setComps]             = useState<CompFull[]>([]);
+  const [users, setUsers]             = useState<SimpleUser[]>([]);
+  const [loading, setLoading]         = useState(true);
+  const [error, setError]             = useState("");
+  const [compModal, setCompModal]     = useState<Partial<CompFull> | null>(null);
+  const [awardComp, setAwardComp]     = useState<CompFull | null>(null);
+  const [saving, setSaving]           = useState(false);
+  const [modalError, setModalError]   = useState("");
+  const [deleteComp, setDeleteComp]   = useState<CompFull | null>(null);
+
+  const headers = { "Content-Type": "application/json", "x-admin-secret": adminPw };
+
+  const load = useCallback(async () => {
+    setLoading(true); setError("");
+    try {
+      const [cr, ur] = await Promise.all([
+        fetch(`/api/counter/competitions?month=${month}`, { headers: { "x-admin-secret": adminPw } }),
+        fetch("/api/counter/admin/users", { headers: { "x-admin-secret": adminPw } }),
+      ]);
+      if (cr.ok) setComps(await cr.json() as CompFull[]);
+      if (ur.ok) setUsers(await ur.json() as SimpleUser[]);
+    } catch { setError("Failed to load data"); }
+    finally { setLoading(false); }
+  }, [month, adminPw]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  async function handleSave(vals: Parameters<typeof CompModal>[0]["onSave"] extends (v: infer V) => void ? V : never) {
+    setSaving(true); setModalError("");
+    try {
+      const isEdit = !!compModal?.id;
+      const url    = isEdit ? `/api/counter/competitions/${compModal!.id}` : "/api/counter/competitions";
+      const r = await fetch(url, { method: isEdit ? "PATCH" : "POST", headers, body: JSON.stringify(vals) });
+      const d = await r.json() as { error?: string };
+      if (!r.ok) { setModalError(d.error ?? "Failed to save"); return; }
+      setCompModal(null);
+      await load();
+    } catch { setModalError("Connection error"); }
+    finally { setSaving(false); }
+  }
+
+  async function handleDelete() {
+    if (!deleteComp) return;
+    await fetch(`/api/counter/competitions/${deleteComp.id}`, { method: "DELETE", headers: { "x-admin-secret": adminPw } });
+    setDeleteComp(null);
+    await load();
+  }
+
+  return (
+    <div className="flex flex-col gap-5">
+      {/* Toolbar */}
+      <div className="flex items-center gap-3 flex-wrap">
+        <div className="flex items-center gap-2 bg-[#0d1b30] border border-white/8 rounded-xl px-3 py-2">
+          <Calendar className="w-4 h-4 text-white/30" />
+          <input type="month" value={month} onChange={e => setMonth(e.target.value)}
+            className="bg-transparent text-sm text-white outline-none" />
+        </div>
+        <button onClick={() => load()}
+          className="w-8 h-8 flex items-center justify-center rounded-xl border border-white/8 text-white/30 hover:text-white/70 hover:bg-white/5 transition">
+          <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+        </button>
+        <button onClick={() => { setModalError(""); setCompModal({}); }}
+          className="ml-auto flex items-center gap-2 px-4 py-2 bg-amber-600 hover:bg-amber-500 rounded-xl text-xs font-bold text-white transition">
+          <Plus className="w-3.5 h-3.5" /> New Competition
+        </button>
+      </div>
+
+      {error && <p className="text-rose-400 text-sm text-center py-4">{error}</p>}
+
+      {loading && (
+        <div className="text-center py-16 text-white/30">
+          <RefreshCw className="w-4 h-4 animate-spin inline mr-2" />Loading competitions…
+        </div>
+      )}
+
+      {!loading && comps.length === 0 && (
+        <div className="flex flex-col items-center gap-3 py-16 text-white/20">
+          <Trophy className="w-8 h-8" />
+          <p className="text-sm">No competitions yet</p>
+          <button onClick={() => { setModalError(""); setCompModal({}); }}
+            className="flex items-center gap-2 px-4 py-2 bg-amber-600/20 hover:bg-amber-600/30 border border-amber-500/25 rounded-xl text-xs font-bold text-amber-300 transition">
+            <Plus className="w-3.5 h-3.5" /> Create first competition
+          </button>
+        </div>
+      )}
+
+      {!loading && comps.map(c => {
+        const thisMonthAwards = c.awards.filter(a => a.month === month);
+        return (
+          <div key={c.id} className="bg-[#0d1b30] border border-white/8 rounded-2xl overflow-hidden">
+            {/* Header row */}
+            <div className="flex items-center gap-3 px-5 py-4 border-b border-white/5">
+              <Trophy className={`w-5 h-5 shrink-0 ${c.isActive ? "text-amber-400" : "text-white/15"}`} />
+              <div className="flex-1 min-w-0">
+                <p className="font-bold text-white">{c.name}</p>
+                {c.description && <p className="text-xs text-white/30 mt-0.5 truncate">{c.description}</p>}
+                <div className="flex items-center gap-3 mt-1.5 flex-wrap">
+                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${c.isActive ? "bg-emerald-500/15 border-emerald-500/30 text-emerald-300" : "bg-white/5 border-white/10 text-white/20"}`}>
+                    {c.isActive ? "Active" : "Inactive"}
+                  </span>
+                  <span className="text-xs text-white/30">Prize: <span className="text-amber-300 font-bold">{fmt$(c.prizeCents)}</span></span>
+                  {c.month && <span className="text-xs text-white/25">Month: {c.month}</span>}
+                  {c.criteriaType !== "manual" && (
+                    <span className="text-xs text-sky-300/60">Criteria: {c.criteriaType} ≥ {c.criteriaValue}</span>
+                  )}
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button onClick={() => { setAwardComp(c); }}
+                  title="Award winners"
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-amber-300 bg-amber-500/10 border border-amber-500/25 hover:bg-amber-500/20 transition">
+                  <Trophy className="w-3.5 h-3.5" /> Award Winners
+                </button>
+                <button onClick={() => { setModalError(""); setCompModal(c); }}
+                  title="Edit"
+                  className="w-8 h-8 flex items-center justify-center rounded-lg text-white/25 hover:text-sky-400 hover:bg-sky-500/10 border border-transparent hover:border-sky-500/20 transition">
+                  <Pencil className="w-3.5 h-3.5" />
+                </button>
+                <button onClick={() => setDeleteComp(c)}
+                  title="Delete"
+                  className="w-8 h-8 flex items-center justify-center rounded-lg text-white/25 hover:text-rose-400 hover:bg-rose-500/10 border border-transparent hover:border-rose-500/20 transition">
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Awards for this month */}
+            <div className="px-5 py-3">
+              <p className="text-[10px] font-bold text-white/20 uppercase tracking-wider mb-2">
+                Winners — {month} {thisMonthAwards.length === 0 ? "(none yet)" : `(${thisMonthAwards.length})`}
+              </p>
+              {thisMonthAwards.length > 0 ? (
+                <div className="flex flex-wrap gap-2">
+                  {thisMonthAwards.map((a, i) => (
+                    <div key={a.id} className="flex items-center gap-2 bg-amber-500/8 border border-amber-500/20 rounded-xl px-3 py-1.5">
+                      <span className="text-[10px] font-bold text-amber-300/60">#{i+1}</span>
+                      <span className="text-sm font-semibold text-white">{a.username}</span>
+                      <span className="text-amber-300 text-xs font-bold">{fmt$(a.prizeCents)}</span>
+                      {a.notes && <span className="text-white/25 text-[11px]">{a.notes}</span>}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <button onClick={() => setAwardComp(c)}
+                  className="text-xs text-amber-400/60 hover:text-amber-300 transition">
+                  + Award winners for {month}
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })}
+
+      {/* Create / Edit modal */}
+      {compModal !== null && (
+        <CompModal
+          initial={compModal}
+          onSave={handleSave}
+          onClose={() => setCompModal(null)}
+          saving={saving}
+          error={modalError}
+        />
+      )}
+
+      {/* Award winners modal */}
+      {awardComp && (
+        <AwardModal
+          competition={awardComp}
+          users={users}
+          adminPw={adminPw}
+          month={month}
+          onClose={() => setAwardComp(null)}
+          onDone={async () => { setAwardComp(null); await load(); }}
+        />
+      )}
+
+      {/* Delete confirmation */}
+      {deleteComp && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4">
+          <div className="w-full max-w-sm bg-[#0d1b30] border border-rose-500/20 rounded-2xl shadow-2xl p-6 flex flex-col gap-4">
+            <div className="flex items-center gap-2">
+              <Trash2 className="w-4 h-4 text-rose-400" />
+              <span className="font-bold text-white text-sm">Delete Competition</span>
+            </div>
+            <p className="text-sm text-white/50">
+              Delete <span className="text-white font-semibold">{deleteComp.name}</span>? All awards will also be removed.
+            </p>
+            <div className="flex gap-2">
+              <button onClick={() => setDeleteComp(null)} className="flex-1 py-2.5 rounded-xl text-xs font-bold border border-white/10 text-white/40 hover:bg-white/5 transition">Cancel</button>
+              <button onClick={handleDelete}
+                className="flex-1 py-2.5 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-500 text-white transition flex items-center justify-center gap-1.5">
+                <Trash2 className="w-3.5 h-3.5" /> Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /* ─── Page root ──────────────────────────────────────────────────── */
 export default function Admin() {
   const [adminPw, setAdminPw] = useState<string | null>(() => sessionStorage.getItem("admin-pw"));
-  const [tab, setTab] = useState<"analytics" | "users" | "trends">("analytics");
+  const [tab, setTab] = useState<"analytics" | "users" | "trends" | "competitions">("analytics");
 
   function handleAuth(pw: string) {
     sessionStorage.setItem("admin-pw", pw);
@@ -1281,11 +1786,16 @@ export default function Admin() {
             className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition ${tab === "users" ? "bg-sky-600/20 text-sky-300 border border-sky-500/25" : "text-white/35 hover:text-white/60 hover:bg-white/5"}`}>
             <Users className="w-3.5 h-3.5" /> Users
           </button>
+          <button onClick={() => setTab("competitions")}
+            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition ${tab === "competitions" ? "bg-amber-600/20 text-amber-300 border border-amber-500/25" : "text-white/35 hover:text-white/60 hover:bg-white/5"}`}>
+            <Trophy className="w-3.5 h-3.5" /> Competitions
+          </button>
         </div>
 
-        {tab === "analytics" && <Dashboard adminPw={adminPw} />}
-        {tab === "trends"    && <AgentTrends adminPw={adminPw} />}
-        {tab === "users"     && <UserManagement adminPw={adminPw} />}
+        {tab === "analytics"   && <Dashboard adminPw={adminPw} />}
+        {tab === "trends"      && <AgentTrends adminPw={adminPw} />}
+        {tab === "users"       && <UserManagement adminPw={adminPw} />}
+        {tab === "competitions" && <CompetitionManagement adminPw={adminPw} />}
       </div>
     </div>
   );

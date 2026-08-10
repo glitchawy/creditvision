@@ -635,6 +635,29 @@ router.delete("/counter/competitions/awards/:awardId", adminSecretLimiter, async
   res.json({ ok: true });
 });
 
+/* Bulk-award multiple winners in one request */
+router.post("/counter/competitions/:id/awards/bulk", adminSecretLimiter, async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const { awards, month } = req.body as {
+    awards?: { userId: string; prizeCents: number; notes?: string }[];
+    month?: string;
+  };
+  if (!Array.isArray(awards) || awards.length === 0 || !month) {
+    res.status(400).json({ error: "awards (non-empty array) and month are required" }); return;
+  }
+  const compId = req.params["id"] as string;
+  const rows = await db.insert(counterCompetitionAwardsTable)
+    .values(awards.map(a => ({
+      competitionId: compId,
+      userId: a.userId,
+      month,
+      prizeCents: a.prizeCents,
+      notes: a.notes ?? "",
+    })))
+    .returning();
+  res.json(rows);
+});
+
 /* ── Agent goals — agent self-service read ────────────────────── */
 router.get("/counter/users/:id/goals", requireAgentAuth, async (req, res) => {
   const agentId = (req as AuthenticatedRequest).agentId;
