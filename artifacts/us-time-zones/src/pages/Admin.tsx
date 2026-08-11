@@ -442,6 +442,7 @@ function Dashboard({ adminPw }: { adminPw: string }) {
                 <SortTh label="Debt"       col="monthDebtCents"  sort={agentSort} onSort={c => toggleSort(agentSort, c, setAgentSort)} />
                 <SortTh label="Calls Today" col="todayCallCount" sort={agentSort} onSort={c => toggleSort(agentSort, c, setAgentSort)} />
                 <SortTh label="Talk Today" col="todayTalkSeconds" sort={agentSort} onSort={c => toggleSort(agentSort, c, setAgentSort)} />
+                <SortTh label="Comp. Prize" col="competitionBonusCents" sort={agentSort} onSort={c => toggleSort(agentSort, c, setAgentSort)} />
                 <SortTh label="Est. Bonus" col="estimatedBonus"  sort={agentSort} onSort={c => toggleSort(agentSort, c, setAgentSort)} />
                 <th className="px-3 py-2.5 text-left text-xs font-semibold text-white/40">Eligible</th>
               </tr>
@@ -482,6 +483,11 @@ function Dashboard({ adminPw }: { adminPw: string }) {
                   }`}>
                     {fmtMin(a.todayTalkSeconds)}
                     <span className="text-white/20 text-xs ml-1">/{a.goals?.dailyTalkMinTarget ?? 150}m</span>
+                  </td>
+                  <td className="px-3 py-2.5 font-semibold">
+                    {a.competitionBonusCents > 0
+                      ? <span className="text-yellow-400 font-bold">+${(a.competitionBonusCents/100).toLocaleString("en-US",{maximumFractionDigits:0})}</span>
+                      : <span className="text-white/15">—</span>}
                   </td>
                   <td className="px-3 py-2.5 text-amber-300 font-bold">${a.estimatedBonus.toLocaleString("en-US", {maximumFractionDigits:0})}</td>
                   <td className="px-3 py-2.5">
