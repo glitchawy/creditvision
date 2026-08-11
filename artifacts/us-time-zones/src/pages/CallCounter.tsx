@@ -971,8 +971,9 @@ function CompetitionsSection({ competitions, month, adminSecret, onRefresh }: {
     setSaving(true); setErr("");
     try {
       const awards = Array.from(awardUserIds).map(userId => ({ userId, prizeCents, notes: awardNotes }));
+      const awardMonth = awardComp.month ?? month;
       await apiAdminPost(`/counter/competitions/${awardComp.id}/awards/bulk`,
-        { awards, month }, adminSecret);
+        { awards, month: awardMonth }, adminSecret);
       setAwardComp(null); setAwardUserIds(new Set()); setAwardPrizeCents(""); setAwardNotes(""); onRefresh();
     } catch (e: unknown) { setErr(e instanceof Error ? e.message : "Failed to award"); }
     finally { setSaving(false); }
@@ -2262,7 +2263,7 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
         {/* ── Section 4b: Competitions ───────────────────────────── */}
         <CompetitionsSection
           competitions={competitions}
-          month={currentMonth()}
+          month={selectedMonth}
           adminSecret={adminUnlocked ? adminSecret : ""}
           onRefresh={loadCompetitions}
         />
