@@ -1,6 +1,6 @@
 import { Router } from "express";
 import type { Request, Response } from "express";
-import { eq, and, desc } from "drizzle-orm";
+import { eq, and, desc, or, isNull } from "drizzle-orm";
 import { scrypt, timingSafeEqual } from "crypto";
 import { promisify } from "util";
 import bcrypt from "bcryptjs";
@@ -556,7 +556,9 @@ router.delete("/counter/admin/users/:id", adminSecretLimiter, async (req, res) =
 router.get("/counter/competitions", async (req, res) => {
   const month = (req.query.month as string) || monthKey();
   const [competitions, awards] = await Promise.all([
-    db.select().from(counterCompetitionsTable).orderBy(desc(counterCompetitionsTable.createdAt)),
+    db.select().from(counterCompetitionsTable)
+      .where(or(isNull(counterCompetitionsTable.month), eq(counterCompetitionsTable.month, month)))
+      .orderBy(desc(counterCompetitionsTable.createdAt)),
     db.select({
       id: counterCompetitionAwardsTable.id,
       competitionId: counterCompetitionAwardsTable.competitionId,
