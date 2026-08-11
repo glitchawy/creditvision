@@ -916,7 +916,7 @@ function CompetitionsSection({ competitions, month, adminSecret, onRefresh }: {
   const [savingActive, setSavingActive]           = useState(true);
   const [savingCriteriaType, setSavingCriteriaType] = useState("manual");
   const [savingCriteriaValue, setSavingCriteriaValue] = useState("");
-  const [awardUserId, setAwardUserId]             = useState("");
+  const [awardUserIds, setAwardUserIds]           = useState<Set<string>>(new Set());
   const [awardPrizeCents, setAwardPrizeCents]     = useState("");
   const [awardNotes, setAwardNotes]               = useState("");
   const [saving, setSaving] = useState(false);
@@ -966,13 +966,14 @@ function CompetitionsSection({ competitions, month, adminSecret, onRefresh }: {
   }
 
   async function handleAward() {
-    if (!awardComp || !awardUserId || !awardPrizeCents) return;
+    if (!awardComp || awardUserIds.size === 0 || !awardPrizeCents) return;
     const prizeCents = Math.round(parseFloat(awardPrizeCents) * 100);
     setSaving(true); setErr("");
     try {
-      await apiAdminPost(`/counter/competitions/${awardComp.id}/awards`,
-        { userId: awardUserId, month, prizeCents, notes: awardNotes }, adminSecret);
-      setAwardComp(null); setAwardUserId(""); setAwardPrizeCents(""); setAwardNotes(""); onRefresh();
+      const awards = Array.from(awardUserIds).map(userId => ({ userId, prizeCents, notes: awardNotes }));
+      await apiAdminPost(`/counter/competitions/${awardComp.id}/awards/bulk`,
+        { awards, month }, adminSecret);
+      setAwardComp(null); setAwardUserIds(new Set()); setAwardPrizeCents(""); setAwardNotes(""); onRefresh();
     } catch (e: unknown) { setErr(e instanceof Error ? e.message : "Failed to award"); }
     finally { setSaving(false); }
   }
@@ -1088,11 +1089,15 @@ function CompetitionsSection({ competitions, month, adminSecret, onRefresh }: {
                   const statDisplay = stat != null
                     ? (ct.includes("debt") ? `$${Math.round(stat).toLocaleString()} ${suffix}` : ct.includes("conversion") ? `${stat.toFixed(1)}${suffix}` : `${stat} ${suffix}`)
                     : null;
-                  const isSelected = awardUserId === u.userId;
+                  const isSelected = awardUserIds.has(u.userId);
                   const rankLabel = MAX_TYPES.has(ct) || TOP_N_TYPES.has(ct) ? `#${i + 1}` : null;
                   return (
                     <button key={u.userId} type="button"
-                      onClick={() => setAwardUserId(u.userId)}
+                      onClick={() => setAwardUserIds(prev => {
+                        const next = new Set(prev);
+                        next.has(u.userId) ? next.delete(u.userId) : next.add(u.userId);
+                        return next;
+                      })}
                       className={`flex items-center justify-between px-3 py-2 rounded-xl border text-sm transition ${
                         isSelected
                           ? "bg-amber-500/15 border-amber-500/40 text-white"
@@ -1103,13 +1108,16 @@ function CompetitionsSection({ competitions, month, adminSecret, onRefresh }: {
                           : "bg-white/3 border-white/10 text-white/70 hover:bg-white/6"
                       }`}>
                       <div className="flex items-center gap-2">
+                        <span className={`w-4 h-4 rounded border-2 flex items-center justify-center shrink-0 transition-colors ${isSelected ? "bg-amber-500 border-amber-400" : "border-white/25"}`}>
+                          {isSelected && <span className="text-white text-[8px] font-black leading-none">✓</span>}
+                        </span>
                         {rankLabel && <span className="text-[10px] font-bold text-white/30 w-5">{rankLabel}</span>}
                         <span className="font-semibold">@{u.username}</span>
                         <span className="text-[10px] text-white/35">{u.plan}</span>
                       </div>
                       <div className="flex items-center gap-2">
                         {statDisplay && <span className="text-[11px] font-semibold text-white/50">{statDisplay}</span>}
-                        {eligible === true  && <span className="text-[10px] text-green-400 font-bold">✓</span>}
+                        {eligible === true  && <span className="text-[10px] text-green-400 font-bold">✓ eligible</span>}
                         {eligible === false && <span className="text-[10px] text-red-400/60">✗</span>}
                       </div>
                     </button>
@@ -1132,9 +1140,9 @@ function CompetitionsSection({ competitions, month, adminSecret, onRefresh }: {
         </div>
       </div>
       <div className="flex gap-2">
-        <button onClick={handleAward} disabled={saving || !awardUserId || !awardPrizeCents}
+        <button onClick={handleAward} disabled={saving || awardUserIds.size === 0 || !awardPrizeCents}
           className="flex-1 bg-amber-600 hover:bg-amber-500 disabled:opacity-40 text-white font-bold py-2 rounded-xl text-sm transition">
-          {saving ? "Awarding…" : "Award Prize"}
+          {saving ? "Awarding…" : awardUserIds.size > 0 ? `Award ${awardUserIds.size} Winner${awardUserIds.size > 1 ? "s" : ""}` : "Award Prize"}
         </button>
         <button onClick={() => { setAwardComp(null); setErr(""); }}
           className="px-4 py-2 rounded-xl text-white/40 hover:text-white/70 hover:bg-white/5 text-sm transition">Cancel</button>
@@ -1224,7 +1232,7 @@ function CompetitionsSection({ competitions, month, adminSecret, onRefresh }: {
               )}
 
               {isAdmin && comp.isActive && awardComp?.id !== comp.id && (
-                <button onClick={() => { setAwardComp(comp); setAwardPrizeCents(comp.prizeCents > 0 ? String(comp.prizeCents / 100) : ""); setErr(""); }}
+                <button onClick={() => { setAwardComp(comp); setAwardUserIds(new Set()); setAwardPrizeCents(comp.prizeCents > 0 ? String(comp.prizeCents / 100) : ""); setErr(""); }}
                   className="self-start flex items-center gap-1.5 text-xs text-amber-400/70 hover:text-amber-300 hover:bg-amber-500/8 border border-amber-500/15 px-3 py-1.5 rounded-xl transition">
                   <Trophy className="w-3 h-3" /> Award Prize
                 </button>

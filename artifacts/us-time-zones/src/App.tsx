@@ -774,14 +774,24 @@ function Router() {
 }
 
 function App() {
+  const base = import.meta.env.BASE_URL.replace(/\/$/, "");
+  // /admin has its own password gate — exempt it from the agent auth wall
+  const isAdmin = window.location.pathname.startsWith(base + "/admin");
+
   return (
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
-        <GlobalAuthGate>
-          <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
-            <Router />
+        {isAdmin ? (
+          <WouterRouter base={base}>
+            <Route path="/admin" component={Admin} />
           </WouterRouter>
-        </GlobalAuthGate>
+        ) : (
+          <GlobalAuthGate>
+            <WouterRouter base={base}>
+              <Router />
+            </WouterRouter>
+          </GlobalAuthGate>
+        )}
         <Toaster />
       </TooltipProvider>
     </QueryClientProvider>
