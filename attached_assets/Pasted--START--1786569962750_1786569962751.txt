@@ -1,0 +1,755 @@
+┌──────────────────────────────────────────────┐
+│                    START                     │
+│             Review the client's file        │
+└──────────────────────┬───────────────────────┘
+                       │
+                       ▼
+╔══════════════════════════════════════════════╗
+║ 1. DOES THE CLIENT HAVE ENOUGH DEBT?        ║
+╚══════════════════════════════════════════════╝
+                       │
+                       ▼
+        Is there at least $5,000 of
+        acceptable unsecured debt?
+                       │
+              ┌────────┴────────┐
+              │                 │
+             YES                NO
+              │                 │
+              ▼                 ▼
+      Continue              STOP / RESOLVE
+                              │
+                              ├─ Minimum is $5,000
+                              │  acceptable unsecured debt
+                              │
+                              └─ If requesting an exception:
+                                 minimum is $10,000
+                                 
+      ALSO CHECK:
+      • Minimum $500 balance per enrolled account
+        unless the same creditor has another
+        $500+ balance enrolled.
+      • Minimum account balance floor is $250.
+      • Monthly program payment:
+          - $250 minimum for debt over $7,500
+          - $200 for $5,000–$7,500
+                       │
+                       ▼
+╔══════════════════════════════════════════════╗
+║ 2. HAVE THE ACCOUNTS MET GFP REQUIREMENTS?  ║
+╚══════════════════════════════════════════════╝
+                       │
+                       ▼
+        Have the accounts been open
+        for at least 3 months?
+                       │
+                 ┌─────┴─────┐
+                NO           YES
+                │              │
+                ▼              ▼
+              STOP       Continue
+                           │
+                           ▼
+        Has the client made at least
+        3 Good-Faith Payments (GFPs)?
+                           │
+                    ┌──────┴──────┐
+                   YES            NO
+                    │              │
+                    ▼              ▼
+                 Continue      Written confirmation
+                               required from client
+                               by TEXT or EMAIL that
+                               they will make the
+                               required GFPs.
+                                      │
+                                      ▼
+                               GFP must be the FULL
+                               minimum monthly payment.
+                                      │
+                                      ▼
+                                  Continue
+                                      │
+                                      ▼
+                    SPECIAL CHECK — TD AVANT
+                                      │
+                                      ▼
+                    Has TD Avant received
+                    9 GFPs?
+                           │
+                    ┌──────┴──────┐
+                   YES            NO
+                    │              │
+                    ▼              ▼
+                 Continue      Written confirmation
+                               required by text/email
+                               that client will make
+                               required GFPs.
+                                      │
+                                      ▼
+                               GFP = FULL minimum
+                               monthly payment
+                                      │
+                                      ▼
+                                  Continue
+
+
+╔══════════════════════════════════════════════╗
+║ 3. ARE ALL ELIGIBLE ACCOUNTS BEING ENROLLED?║
+╚══════════════════════════════════════════════╝
+                       │
+                       ▼
+          Are there eligible unsecured
+             accounts outside the program?
+                       │
+                ┌──────┴──────┐
+               NO             YES
+                │              │
+                ▼              ▼
+             Continue       STOP / REVIEW
+                              │
+                              ├─ Advise client to enroll
+                              │  ALL eligible unsecured
+                              │  accounts.
+                              │
+                              └─ Leaving eligible accounts
+                                 outside may negatively
+                                 affect the program.
+                                 
+                                 If client has 2 accounts
+                                 with the same creditor and
+                                 only enrolls 1, the creditor
+                                 may close the account that
+                                 was not enrolled.
+                       │
+                       ▼
+
+╔══════════════════════════════════════════════╗
+║ 4. DOES THE CLIENT HAVE A RIGHT-TO-OFFSET   ║
+║    BANKING RISK?                             ║
+╚══════════════════════════════════════════════╝
+                       │
+                       ▼
+          Is any enrolled account backed
+             by the client's bank?
+                       │
+                ┌──────┴──────┐
+               NO             YES
+                │              │
+                ▼              ▼
+             Continue      FLAG RIGHT TO OFFSET
+                              │
+                              ├─ The bank may have the
+                              │  right to take money from
+                              │  checking/savings without
+                              │  advance notice to bring
+                              │  the account current.
+                              │
+                              └─ Advise the consumer
+                                 to change banks.
+                       │
+                       ▼
+
+╔══════════════════════════════════════════════╗
+║ 5. SECURITY CLEARANCE CHECK                  ║
+╚══════════════════════════════════════════════╝
+                       │
+                       ▼
+       Is the client:
+       • Active military?
+       • Former military?
+       • Current Federal Government employee?
+                       │
+                ┌──────┴──────┐
+               NO             YES
+                │              │
+                ▼              ▼
+             Continue      ASK:
+                          "Do you have an active
+                           security clearance?"
+                                  │
+                           ┌──────┴──────┐
+                          NO             YES
+                           │              │
+                           ▼              ▼
+                        Continue      MUST explain
+                                      all risks involved
+                                      with enrolling in a
+                                      Debt Settlement program.
+                                           │
+                                           ▼
+                               Is the client ACTIVE-DUTY
+                               MILITARY?
+                                           │
+                                    ┌──────┴──────┐
+                                   NO             YES
+                                    │              │
+                                    ▼              ▼
+                                 Continue      Client needs
+                                               approval from
+                                               commanding
+                                               officer before
+                                               enrollment.
+                                              
+                                               ↓
+                                         Obtain approval
+                                         before enrollment.
+
+
+╔══════════════════════════════════════════════╗
+║ 6. IS THERE A DOCUMENTED FINANCIAL HARDSHIP?║
+╚══════════════════════════════════════════════╝
+                       │
+                       ▼
+            Is the client experiencing
+              financial difficulty?
+                       │
+                ┌──────┴──────┐
+               YES             NO
+                │              │
+                ▼              ▼
+             Continue       STOP / NOT ELIGIBLE
+                │
+                ▼
+       DOCUMENT THE CLIENT'S SPECIFIC
+       FINANCIAL HARDSHIP IN THE FILE.
+                       │
+                       ▼
+
+╔══════════════════════════════════════════════╗
+║ 7. CAN THE CLIENT AFFORD THE PROGRAM?       ║
+╚══════════════════════════════════════════════╝
+                       │
+                       ▼
+                Complete budget form
+                       │
+                       ▼
+        Is there at least $100 in the
+        "Income Validation" field?
+                       │
+                ┌──────┴──────┐
+               YES             NO
+                │              │
+                ▼              ▼
+             Continue       File cannot be
+                            reconciled yet.
+                            Complete/fix budget.
+                │
+                ▼
+       Does the budget show that the
+       client can afford the program?
+                       │
+                ┌──────┴──────┐
+               YES             NO
+                │              │
+                ▼              ▼
+             Continue       STOP
+                              │
+                              └─ Client does NOT
+                                 qualify if there
+                                 is a budget deficit.
+                                 
+       ALSO:
+       • Thoroughly explain/document
+         the client's hardship.
+                       │
+                       ▼
+
+╔══════════════════════════════════════════════╗
+║ 8. IS THE PROGRAM TERM WITHIN THE LIMIT?    ║
+╚══════════════════════════════════════════════╝
+                       │
+                       ▼
+             Determine TOTAL ENROLLED DEBT
+                       │
+       ┌───────────────┼─────────────────────┐
+       │               │                     │
+       ▼               ▼                     ▼
+    $5K–$15K       $16K–$30K             $31K–$50K
+    Max 36 mo.     Max 42 mo.             Max 48 mo.
+                                             │
+                                             ▼
+                                        $50K+
+                                        Max 54 mo.
+
+                       │
+                       ▼
+             Is proposed term within
+                the applicable limit?
+                       │
+                ┌──────┴──────┐
+               YES             NO
+                │              │
+                ▼              ▼
+             Continue      EXCEPTION / APPROVAL
+                              │
+                              ├─ Prior approval is
+                              │  required for programs
+                              │  over 60 months.
+                              │
+                              ├─ Provide client with
+                              │  disclaimer for extended
+                              │  programs.
+                              │
+                              └─ Contact A&S for exceptions
+                                 PRIOR to enrollment.
+                       │
+                       ▼
+
+        IMPORTANT ACCOUNT-TYPE CHECK
+                       │
+                       ▼
+       Are accounts being classified by
+       creditor AND account type?
+                       │
+                       ▼
+       REVOLVING ≠ INSTALLMENT for
+       creditor-count purposes.
+       
+       Example:
+       3 accounts all with Discover:
+       • 2 REV
+       • 1 INST
+       
+       = treated as a TWO-CREDITOR file
+         because the account types differ.
+                       │
+                       ▼
+
+╔══════════════════════════════════════════════╗
+║ 9. DOES THE SETTLEMENT PERCENTAGE QUALIFY?  ║
+╚══════════════════════════════════════════════╝
+                       │
+                       ▼
+          Are ALL program settlement
+             terms 55% or higher?
+                       │
+                ┌──────┴──────┐
+               YES             NO
+                │              │
+                ▼              ▼
+             Continue       STOP / ADJUST TERMS
+                              │
+                              └─ Terms must be
+                                 55% or higher.
+                       │
+                       ▼
+          SPECIAL CREDITOR PERCENTAGES
+                       │
+                       ▼
+     Check whether AMEX, Discover,
+     Payday, Happy Money, Medical,
+     or Credit Union accounts represent:
+                       │
+          ┌────────────┴────────────┐
+          │                         │
+          ▼                         ▼
+       25–49%                    50–60%
+     of total debt             of total debt
+          │                         │
+          ▼                         ▼
+      Terms set at             Terms set at
+          60%                      65%
+                       │
+                       ▼
+
+╔══════════════════════════════════════════════╗
+║ 10. IS THE INITIAL DRAFT SET UP CORRECTLY?  ║
+╚══════════════════════════════════════════════╝
+                       │
+                       ▼
+          Is the FIRST draft scheduled
+          7–21 business days out?
+                       │
+                ┌──────┴──────┐
+               YES             NO
+                │              │
+                ▼              ▼
+             Continue       FIX DRAFT DATE
+                │
+                ▼
+      Remember:
+      • Drafts begin processing the BUSINESS
+        DAY BEFORE the actual scheduled date.
+                │
+                ▼
+      Any draft-date change request?
+                │
+          ┌─────┴─────┐
+         NO           YES
+          │            │
+          ▼            ▼
+       Continue     Request must be submitted
+                    3+ business days BEFORE
+                    scheduled draft date.
+                         │
+                         ▼
+                    Direct phone call to
+                    client's CSR for ALL
+                    draft-date or banking
+                    information changes.
+                       │
+                       ▼
+
+╔══════════════════════════════════════════════╗
+║ 11. CHECK CREDITOR MIX & SPECIAL ACCOUNTS   ║
+╚══════════════════════════════════════════════╝
+                       │
+                       ▼
+        Do Discover + Happy Money +
+        Credit Union accounts exceed
+        60% of total enrolled debt?
+                       │
+                ┌──────┴──────┐
+               NO             YES
+                │              │
+                ▼              ▼
+             Continue       ADJUST / REVIEW
+                       │
+                       ▼
+                    AFFIRM?
+                       │
+                ┌──────┴──────┐
+               NO             YES
+                │              │
+                ▼              ▼
+             Continue      Every Affirm account
+                           must be separated into
+                           its own trade line.
+                              │
+                              ▼
+                           Sales rep must request
+                           a TIL to determine the
+                           balance of EACH account.
+                       │
+                       ▼
+                 LOAN / PREFERRED DEBT?
+                       │
+                ┌──────┴──────┐
+               NO             YES
+                │              │
+                ▼              ▼
+             Continue      Obtain VERBAL
+                           confirmation from client
+                           that the debt is unsecured.
+                       │
+                       ▼
+                    SECURED DEBT?
+                       │
+                ┌──────┴──────┐
+               NO             YES
+                │              │
+                ▼              ▼
+             Continue      CASE-BY-CASE REVIEW
+                              │
+                              ├─ Submit TIL for review.
+                              │
+                              ├─ Secured debt may be
+                              │  eligible if attached
+                              │  to negligible items.
+                              │
+                              ├─ Vehicle repossessions
+                              │  acceptable with a
+                              │  deficiency letter.
+                              │
+                              └─ ALL secured debts require
+                                 a signed secured waiver.
+                                 
+                       IMPORTANT:
+                       Navy Federal and Pentagon
+                       Federal Credit Unions do NOT
+                       fall under the Credit Union
+                       guidelines.
+                       │
+                       ▼
+
+╔══════════════════════════════════════════════╗
+║ 12. ARE ANY UNACCEPTABLE DEBTS IN THE FILE? ║
+╚══════════════════════════════════════════════╝
+                       │
+                       ▼
+             CHECK EVERY ACCOUNT TYPE
+                       │
+                       ▼
+        Is ANY debt on the unacceptable list?
+                       │
+                ┌──────┴──────┐
+               NO             YES
+                │              │
+                ▼              ▼
+             Continue       DO NOT ENROLL
+                              that debt.
+                       │
+                       ▼
+
+        ┌─────────────────────────────────────┐
+        │ UNACCEPTABLE DEBT CHECK             │
+        └─────────────────────────────────────┘
+
+        ✗ Payday loans
+          UNLESS specifically listed as
+          acceptable.
+
+        ✗ Personal loans with APR ≥ 40%
+
+        ✗ Federally-backed student loans
+          (Sallie Mae, Stafford, U.S. Dept. of EDU)
+
+        ✗ Debt settlement loans from a
+          debt settlement company
+          EXCEPT F+ and C+ loans from FDR
+
+        ✗ Accounts currently enrolled in
+          Debt Management or Credit Counseling
+
+        ✗ Finance companies
+          (A/C systems, replacement windows,
+           solar, home furnishings, etc.)
+
+        ✗ Military cards/accounts
+          (Star, NEX, AAFES, Omni Financial)
+
+        ✗ IRS income, state, or property taxes
+          including tax-loan lenders such as
+          Tax Rescue
+
+        ✗ Auto, motorcycle, or boat loans
+
+        ✗ Voluntary repossession of a
+          car, ATV, or boat
+
+        ✗ Insurance premiums
+          (auto, home, health)
+
+        ✗ Mortgage or home equity loans
+
+        ✗ Home foreclosure or rent deficiency balances
+
+        ✗ Business loans
+
+        ✗ NSF fees, bank fees, associated fees
+
+        ✗ Alimony, palimony, child support
+
+        ✗ Attorney's fees / bail bonds
+
+        ✗ Speeding tickets / fines
+
+        ✗ Timeshares
+
+
+╔══════════════════════════════════════════════╗
+║ 13. CHECK THE NO-FLY CREDITORS LIST         ║
+╚══════════════════════════════════════════════╝
+
+        Is any account from a No-Fly creditor?
+                       │
+                ┌──────┴──────┐
+               NO             YES
+                │              │
+                ▼              ▼
+             Continue       DO NOT ENROLL
+                              │
+                              ▼
+        NO-FLY CREDITORS:
+
+        ✗ Advanced America
+        ✗ American Web Loans
+        ✗ Aqua Finance
+        ✗ Armed Forces Bank
+        ✗ Ashro (Catalogue)
+        ✗ Atlas Credit Company (Atlas Loans)
+        ✗ Big Picture Loans
+        ✗ Blue Trust Loans
+        ✗ Brookwood Loans
+        ✗ Cash, LLC
+        ✗ Clear Mountain Bank (WV)
+        ✗ Eloan / Banco Popular de Puerto Rico
+        ✗ EnerBank
+        ✗ Farmers' Furniture
+        ✗ First Consumers Financial
+        ✗ First Franklin
+        ✗ Money Mart
+        ✗ Munroe Maine (catalogue sales)
+        ✗ MyPayday Loan
+        ✗ Nebraska Furniture
+        ✗ NCP Finance
+        ✗ NEX
+        ✗ Noble Finance
+        ✗ Omni Financial (Military Loan)
+        ✗ Pacific Finance
+        ✗ Paragon
+        ✗ Pay Day One
+        ✗ Pennsylvania Teachers Credit Union
+        ✗ RC Wiley
+        ✗ RSVP Loans
+        ✗ Security Finance
+        ✗ Government Loans
+        ✗ Group Bay Financial
+        ✗ Kabbage
+        ✗ Les Schwab
+        ✗ Lion Loans
+        ✗ Little Lake Lending
+        ✗ Maverick Finance
+        ✗ MBA Law Office
+        ✗ Microf, LLC
+        ✗ Midnight Velvet (catalogue sales)
+        ✗ Military Star
+        ✗ Missouri Payday Loans
+        ✗ Service Finance Co. (SRVFINCO)
+        ✗ Shoreside Loans
+        ✗ Star
+        ✗ Sun Loans
+        ✗ Sunup Financial
+        ✗ Time Investment Co
+        ✗ Tower Finance
+        ✗ Tower Loans
+        ✗ Toledo Finance
+        ✗ Versara Lending
+        ✗ West River
+        ✗ World Finance
+        ✗ Zia Credit Union
+
+                       │
+                       ▼
+
+╔══════════════════════════════════════════════╗
+║ 14. SPECIAL PAYDAY / SECURED DEBT CHECK     ║
+╚══════════════════════════════════════════════╝
+
+              PAYDAY LOAN?
+                    │
+             ┌──────┴──────┐
+            NO             YES
+             │              │
+             ▼              ▼
+          Continue      Is lender specifically
+                        on acceptable payday list?
+                              │
+                       ┌──────┴──────┐
+                      YES            NO
+                       │              │
+                       ▼              ▼
+                    Continue       DO NOT ENROLL
+
+
+        ACCEPTABLE PAYDAY LENDERS:
+
+        ✓ 1st Virginia
+        ✓ CA Budget Finance
+        ✓ CA Check Cashing
+        ✓ Cash & Go
+        ✓ Cash 1
+        ✓ Cash America
+        ✓ Cash Call
+        ✓ Cash Central
+        ✓ Cash City
+        ✓ Check 'N Go
+        ✓ Check Cashing USA
+        ✓ CashNetUSA
+        ✓ Check$mart
+        ✓ Dollar Loan
+        ✓ Easy Money
+        ✓ Great Plains Lending
+        ✓ iLoan
+        ✓ King of Cash
+        ✓ KwikCash
+        ✓ LoanMe
+        ✓ Mobilloans
+        ✓ Plain Green LLC
+        ✓ QC Financial Services
+        ✓ Quick Cash
+        ✓ Quick Loans
+        ✓ Rise
+        ✓ Speedy Cash (In collections)
+
+
+                    │
+                    ▼
+             SECURED DEBT?
+                    │
+             ┌──────┴──────┐
+            NO             YES
+             │              │
+             ▼              ▼
+          Continue      CASE-BY-CASE REVIEW
+                           │
+                           ├─ Submit TIL for review.
+                           │
+                           └─ NO TRIBAL LENDERS.
+
+
+╔══════════════════════════════════════════════╗
+║ 15. FINAL FILE QUALITY CHECK                ║
+╚══════════════════════════════════════════════╝
+                       │
+                       ▼
+              BEFORE ENROLLMENT ASK:
+                       
+       ✓ Minimum debt requirement satisfied?
+       ✓ Account balance requirements satisfied?
+       ✓ Monthly program payment satisfied?
+       ✓ Accounts open 3+ months?
+       ✓ Required GFPs completed or written
+         confirmation obtained?
+       ✓ TD Avant 9-GFP rule checked?
+       ✓ All eligible unsecured accounts included?
+       ✓ Right-to-Offset risk checked?
+       ✓ Security clearance checked when applicable?
+       ✓ Military commanding-officer approval obtained
+         when applicable?
+       ✓ Financial hardship documented?
+       ✓ Budget completed?
+       ✓ $100+ Income Validation?
+       ✓ No budget deficit?
+       ✓ Term within allowed limit?
+       ✓ Any required A&S exception approved?
+       ✓ Settlement percentage ≥55%?
+       ✓ Special creditor settlement percentage
+         applied correctly?
+       ✓ Initial draft 7–21 business days?
+       ✓ Draft timing rules satisfied?
+       ✓ Banking/draft changes handled correctly?
+       ✓ Creditor mix ≤60% for Discover/Happy Money/CU?
+       ✓ Affirm accounts separated into trade lines?
+       ✓ TIL obtained where required?
+       ✓ Loan/preferred debt confirmed unsecured?
+       ✓ Secured debt reviewed/waiver signed when required?
+       ✓ Navy Federal/PenFed exception understood?
+       ✓ No unacceptable debt?
+       ✓ No No-Fly creditor?
+       ✓ No tribal lender?
+       ✓ All necessary documentation in file?
+
+
+                       │
+                       ▼
+             ┌───────────────────────┐
+             │     EVERYTHING OK?    │
+             └───────────┬───────────┘
+                         │
+                  ┌──────┴──────┐
+                 YES             NO
+                  │              │
+                  ▼              ▼
+        ┌─────────────────┐   ┌──────────────────────┐
+        │ PROCEED WITH    │   │ DO NOT COMPLETE      │
+        │ ENROLLMENT      │   │ ENROLLMENT YET       │
+        └─────────────────┘   └──────────────────────┘
+                  │                       │
+                  ▼                       ▼
+        File is ready to enroll    Identify EXACT failed
+        under the guidelines.      requirement.
+                                          │
+                                          ▼
+                                Fix documentation /
+                                obtain approval /
+                                remove ineligible debt /
+                                obtain client confirmation /
+                                adjust terms as required.
+                                          │
+                                          ▼
+                                RE-RUN THE FLOWCHART
+                                          │
+                                          ▼
+                                   ───── START ─────

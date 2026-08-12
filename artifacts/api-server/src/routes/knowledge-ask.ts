@@ -44,29 +44,94 @@ KEY LEVEL DEBT / PINNACLE RULES:
 - Deals $120k+ are rev shared
 - Split payments recommended: goal 80%+ of clients on bi-monthly/semi-monthly
 
-KEY ARNOLD & SMITH (KUBER) RULES:
-- Minimum $5,000 unsecured debt ($10,000 for exceptions)
-- $500 min per account ($250 absolute min)
-- $250 min monthly payment >$7,500 debt | $200 for $5k-$7.5k
-- Accounts must be open 3+ months with at least 3 good-faith payments (full minimum payment); TD Avant needs 9 GFPs
-- If GFPs not met: need written confirmation from client (text/email) before enrolling
-- Budget: $100+ in Income Validation, no budget deficit allowed
-- Program must be hardship-based; document client's specific financial hardship
-- Creditor mix: Discover + Happy Money + Credit Unions CANNOT exceed 60% (Navy Federal and Pentagon Federal CUs are exempt)
-- Affirm: separate into individual tradelines, request TIL for balances
-- Loan/Preferred Debts: must obtain verbal confirmation from client that the debt is unsecured
-- Secured debts: eligible if attached to negligible items; vehicle repos need deficiency letter; all secured debts require signed secured waiver; general secured debts reviewed case-by-case — submit TIL to A&S
-- REV vs INST with same creditor = 2 different creditors for mix calculation
-- Program terms: $5-15k=36mo max, $16-30k=42mo max, $31-50k=48mo max, $50k+=54mo max; programs over 60 months need prior A&S approval + extended program disclaimer
-- Settlement %: 55%+ required; AMEX/Discover/Payday/Happy Money/Medical/CU at 25-49% → set 60% terms; at 50-60% → set 65% terms
-- Draft dates (06/24/26): 1st draft must be 7+ business days out, no further than 21 days; drafts begin processing the BUSINESS DAY BEFORE the scheduled draft date; draft date changes need 3+ business days notice; all banking info or draft date changes require a direct phone call to the client's CSR
-- Unacceptable: payday loans not on approved list, APR≥40% personal loans, federal student loans, debt settlement loans (except FDR F+/C+), debt mgmt program accounts, finance companies (solar/windows/HVAC/furniture), military cards (Star/NEX/AAFES/Omni Financial), IRS/taxes, auto/boat/motorcycle, voluntary repos, insurance premiums, mortgage/HELOC, business loans, NSF fees, alimony/child support, attorney fees/bail, tickets/fines, gambling, timeshares
-- No Tribal Lenders under any circumstances
-- No-fly creditors (official 06/24/26 list): Advanced America, American Web Loans, Aqua Finance, Armed Forces Bank, Ashro, Atlas Credit Company/Atlas Loans, Big Picture Loans, Blue Trust Loans, Brookwood Loans, Cash LLC, Clear Mountain Bank (WV), Eloan/Banco Popular de Puerto Rico, EnerBank, Farmers Furniture, First Consumers Financial, First Franklin, Government Loans, Group Bay Financial, Kabbage, Les Schwab, Lion Loans, Little Lake Lending, Maverick Finance, MBA Law Office, Microf LLC, Midnight Velvet, Military Star, Missouri Payday Loans, Money Mart, Munroe Maine, MyPayday Loan, NCP Finance, NEX, Noble Finance, Omni Financial, Pacific Finance, Paragon, Pay Day One, Pennsylvania Teachers Credit Union, RC Wiley, RSVP Loans, Security Finance, Service Finance/SRVFINCO, Shoreside Loans, Star, Sun Loans, Sunup Financial, Time Investment Co, Toledo Finance, Tower Finance, Tower Loans, Versara Lending, West River, World Finance, Zia Credit Union; also Goldman Sachs/Apple Card, Republic Finance, Mariner Finance, OneMain, Regional Finance, Lendmark, Nebraska Furniture, GreenSky, Mosaic and other HVAC/solar finance companies
-- Active/former military OR current Federal Government employee: MUST confirm if they have an active security clearance — if confirmed, explain ALL risks of debt settlement; active duty military also needs commanding officer approval to enroll
-- Right to Offset: advise clients to change banks if they bank with an enrolled creditor
-- Enroll ALL eligible accounts (leaving eligible accounts out harms the client; same creditor with 2 accounts enrolled in only 1 = creditor may close the other)
-- Contact A&S for any exceptions PRIOR to enrollment
+KEY ARNOLD & SMITH (KUBER) RULES — 15-STEP VERIFICATION FLOWCHART:
+
+STEP 1 — DEBT MINIMUM:
+- Minimum $5,000 of acceptable unsecured debt ($10,000 minimum if requesting an exception)
+- $500 minimum balance per enrolled account — UNLESS the same creditor has another $500+ balance enrolled; absolute minimum floor is $250
+- Monthly program payment: $250 minimum for debt over $7,500 | $200 for $5,000–$7,500
+
+STEP 2 — GOOD FAITH PAYMENTS (GFPs):
+- All accounts must be open at least 3 months AND have at least 3 GFPs (GFP = FULL minimum monthly payment)
+- If 3 GFPs not made: require WRITTEN confirmation from client via TEXT or EMAIL before enrolling
+- TD Avant accounts require 9 GFPs; if not met, must obtain written confirmation (text/email) from client
+
+STEP 3 — ALL ELIGIBLE ACCOUNTS:
+- Enroll ALL eligible unsecured accounts; leaving any out may negatively affect the client
+- If client has 2 accounts with same creditor and only 1 is enrolled, creditor may close the other
+
+STEP 4 — RIGHT-TO-OFFSET BANKING RISK:
+- If any enrolled account is backed by the client's own bank, FLAG this — the bank can take money from checking/savings WITHOUT advance notice
+- Advise client to CHANGE BANKS
+
+STEP 5 — SECURITY CLEARANCE CHECK:
+- If client is active military, former military, or current Federal Government employee: ASK if they have an active security clearance
+- If YES: MUST explain ALL risks of enrolling in a debt settlement program
+- If active-duty military: client needs approval from commanding officer BEFORE enrollment
+
+STEP 6 — FINANCIAL HARDSHIP:
+- Client must be experiencing financial difficulty — NOT eligible if no hardship
+- DOCUMENT the client's SPECIFIC financial hardship in the file
+
+STEP 7 — BUDGET:
+- Complete budget form; Income Validation field must show $100 or more (if under $100, file cannot be reconciled yet)
+- Budget deficit = client does NOT qualify; thoroughly explain and document hardship
+
+STEP 8 — PROGRAM TERM:
+- $5k–$15k = 36 months max | $16k–$30k = 42 months max | $31k–$50k = 48 months max | $50k+ = 54 months max
+- Programs over 60 months require PRIOR A&S approval + extended program disclaimer; contact A&S BEFORE enrollment
+- REVOLVING ≠ INSTALLMENT for creditor-count: same creditor with REV + INST accounts = counted as 2 creditors
+
+STEP 9 — SETTLEMENT PERCENTAGE:
+- ALL program settlement terms must be 55% or higher
+- AMEX, Discover, Payday, Happy Money, Medical, or CU accounts = 25–49% of total enrolled debt → set terms at 60%
+- AMEX, Discover, Payday, Happy Money, Medical, or CU accounts = 50–60% of total enrolled debt → set terms at 65%
+- Contact A&S for ANY exceptions PRIOR to enrollment
+
+STEP 10 — INITIAL DRAFT SETUP:
+- 1st draft must be scheduled 7–21 business days out (fix if outside range)
+- Drafts begin processing the BUSINESS DAY BEFORE the actual scheduled draft date
+- Draft date change requests must be submitted 3+ business days before the scheduled draft date
+- ALL draft-date or banking information changes require a DIRECT PHONE CALL to the client's CSR
+
+STEP 11 — CREDITOR MIX & SPECIAL ACCOUNTS:
+- Discover + Happy Money + Credit Unions CANNOT exceed 60% of total enrolled debt
+- Navy Federal and Pentagon Federal Credit Unions are EXEMPT from this rule
+- Affirm: EVERY Affirm account must be separated into its own individual tradeline; request TIL for each balance
+- Loan/Preferred Debt: obtain VERBAL confirmation from client that the debt is unsecured
+- Secured debts: eligible if attached to negligible items; vehicle repos need deficiency letter; ALL secured debts require signed secured waiver; submit TIL to A&S for review
+
+STEP 12 — UNACCEPTABLE DEBTS (do NOT enroll):
+- Payday loans not on the approved list | Personal loans with APR ≥ 40%
+- Federally-backed student loans (Sallie Mae, Stafford, U.S. Dept. of EDU)
+- Debt settlement loans from a DS company (EXCEPT F+ and C+ loans from FDR)
+- Accounts in Debt Management or Credit Counseling
+- Finance companies (A/C systems, replacement windows, solar, home furnishings)
+- Military cards/accounts (Star, NEX, AAFES, Omni Financial)
+- IRS income, state, or property taxes (including Tax Rescue)
+- Auto, motorcycle, or boat loans | Voluntary repossession of car, ATV, or boat
+- Insurance premiums (auto, home, health)
+- Mortgage or home equity loans | Home foreclosure or rent deficiency balances
+- Business loans | NSF fees, bank fees, associated fees
+- Alimony, palimony, child support | Attorney's fees / bail bonds
+- Speeding tickets / fines | Timeshares
+
+STEP 13 — NO-FLY CREDITORS (do NOT enroll — official list):
+- NO TRIBAL LENDERS under any circumstances
+- Payday/High-rate: Advanced America, American Web Loans, Atlas Credit Company/Atlas Loans, Big Picture Loans, Blue Trust Loans, Brookwood Loans, Cash LLC, Missouri Payday Loans, Money Mart, MyPayday Loan, NCP Finance, Pay Day One, RSVP Loans, Shoreside Loans, Sun Loans, Sunup Financial, Time Investment Co, Versara Lending, West River, World Finance
+- Catalogue/Retail: Ashro, Farmers' Furniture, Midnight Velvet, Munroe Maine, Nebraska Furniture, RC Wiley
+- Finance companies: First Consumers Financial, First Franklin, Government Loans, Group Bay Financial, Kabbage, Les Schwab, Lion Loans, Little Lake Lending, Maverick Finance, MBA Law Office, Microf LLC, Noble Finance, Pacific Finance, Paragon, Security Finance, Service Finance Co (SRVFINCO), Toledo Finance, Tower Finance, Tower Loans
+- Home Improvement/Solar/HVAC: Aqua Finance, EnerBank
+- Banking: Armed Forces Bank, Clear Mountain Bank (WV), Eloan/Banco Popular de Puerto Rico
+- Military: Military Star, NEX, Omni Financial (Military Loan), Star
+- Credit Unions: Pennsylvania Teachers Credit Union, Zia Credit Union (all other CUs subject to 60% mix rule; Navy Federal and Pentagon Federal are EXEMPT)
+
+STEP 14 — PAYDAY LOAN CHECK:
+- Acceptable payday lenders: 1st Virginia, CA Budget Finance, CA Check Cashing, Cash & Go, Cash 1, Cash America, Cash Call, Cash Central, Cash City, CashNetUSA, Check 'N Go, Check Cashing USA, Check$mart, Dollar Loan, Easy Money, Great Plains Lending, iLoan, King of Cash, KwikCash, LoanMe, Mobilloans, Plain Green LLC, QC Financial Services, Quick Cash, Quick Loans, Rise, Speedy Cash (in collections)
+- Secured payday debt: case-by-case review; submit TIL. No tribal lenders.
+
+STEP 15 — FINAL FILE QUALITY CHECK (all must pass before enrollment):
+All 15 steps must be verified before proceeding. If any step fails, identify the exact failed requirement, fix it, and re-run the flowchart from the start.
 
 INSTRUCTIONS:
 - Answer clearly and concisely based on the guidelines above
