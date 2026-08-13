@@ -1,8 +1,11 @@
-import { Router } from "express";
+import { Router, json as expressJson } from "express";
 import * as XLSX from "xlsx";
 import { requireAgentAuth } from "../lib/require-agent-auth.js";
 
 const router = Router();
+
+// Excel files encoded as base64 can be large — override body limit for this route only
+const largeJson = expressJson({ limit: "50mb" });
 
 function norm(s: string): string {
   return s.toLowerCase().replace(/[\s\-_#.()/]/g, "");
@@ -29,7 +32,7 @@ function parseDate(v: unknown): Date | null {
   return null;
 }
 
-router.post("/campaigns/analyze", requireAgentAuth, async (req, res) => {
+router.post("/campaigns/analyze", largeJson, requireAgentAuth, async (req, res) => {
   const { file } = req.body as { file?: string };
   if (!file) { res.status(400).json({ error: "No file provided" }); return; }
 
