@@ -206,7 +206,13 @@ function UploadPhase({ onResult }: { onResult: (r: ParseResult) => void }) {
     setError(""); setLoading(true);
     try {
       const buf = await file.arrayBuffer();
-      const b64 = btoa(String.fromCharCode(...new Uint8Array(buf)));
+      const bytes = new Uint8Array(buf);
+      let binary = "";
+      const CHUNK = 8192;
+      for (let i = 0; i < bytes.length; i += CHUNK) {
+        binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
+      }
+      const b64 = btoa(binary);
       const result = await apiPost("/campaigns/analyze", { file: b64 }) as ParseResult;
       onResult(result);
     } catch (err: unknown) {
