@@ -3,7 +3,7 @@ import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell,
   RadarChart, Radar, PolarGrid, PolarAngleAxis,
 } from "recharts";
-import { FileSpreadsheet, AlertTriangle, Users, PhoneCall, Clock, TrendingUp, Filter, Printer } from "lucide-react";
+import { FileSpreadsheet, AlertTriangle, Users, PhoneCall, Clock, TrendingUp, Filter, Printer, Download } from "lucide-react";
 
 const SESSION_KEY = "counter-session-v1";
 function getToken(): string | undefined {
