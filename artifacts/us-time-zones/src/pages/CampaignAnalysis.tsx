@@ -1,4 +1,5 @@
 import { useState, useCallback, useMemo, useRef } from "react";
+import * as XLSX from "xlsx";
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell,
   RadarChart, Radar, PolarGrid, PolarAngleAxis,
@@ -305,36 +306,39 @@ function Dashboard({ data, agents, onReset }: { data: ParseResult; agents: strin
       if (tags.length > 0) queuedRows.push({ ...r, queues: tags.join(" | ") });
     }
     if (queuedRows.length === 0) return;
-
-    const escape = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
-    const csvDownload = (headers: string[], rowArrays: (string | number)[][], filename: string) => {
-      const lines = [headers.join(","), ...rowArrays.map(cols => cols.map(escape).join(","))];
-      const blob  = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
-      const url   = URL.createObjectURL(blob);
-      const link  = document.createElement("a");
-      link.href = url; link.download = filename; link.click(); URL.revokeObjectURL(url);
-    };
-
-    csvDownload(
-      ["Action Queue(s)", "Name", "Phone", "Status", "Stage", "Agent", "Days Old", "Calls", "Inactive Days", "Created"],
-      queuedRows.map(r => [r.queues, r.name, r.phone, r.status, r.stage, r.agent, r.daysOld, r.calls, r.inactiveDays, r.created]),
-      "action-queue-leads.csv"
-    );
+    const ws = XLSX.utils.json_to_sheet(queuedRows.map(r => ({
+      "Action Queue(s)": r.queues,
+      "Name": r.name,
+      "Phone": r.phone,
+      "Status": r.status,
+      "Stage": r.stage,
+      "Agent": r.agent,
+      "Days Old": r.daysOld,
+      "Calls": r.calls,
+      "Inactive Days": r.inactiveDays,
+      "Created": r.created,
+    })));
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Action Queue Leads");
+    XLSX.writeFile(wb, "action-queue-leads.xlsx");
   }
 
   function downloadUrgentLeadsCSV() {
     if (a.urgentLeads.length === 0) return;
-    const escape = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
-    const lines  = [
-      ["Priority", "Full Name", "Agent", "Status", "Stage", "Days Old", "# Calls", "Inactive Days", "Created"].join(","),
-      ...a.urgentLeads.map(r =>
-        [r.priority, r.name, r.agent, r.status, r.stage, r.daysOld, r.calls, r.inactiveDays, r.created].map(escape).join(",")
-      ),
-    ];
-    const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
-    const url  = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url; link.download = "urgent-leads.csv"; link.click(); URL.revokeObjectURL(url);
+    const ws = XLSX.utils.json_to_sheet(a.urgentLeads.map(r => ({
+      "Priority": r.priority,
+      "Full Name": r.name,
+      "Agent": r.agent,
+      "Status": r.status,
+      "Stage": r.stage,
+      "Days Old": r.daysOld,
+      "# Calls": r.calls,
+      "Inactive Days": r.inactiveDays,
+      "Created": r.created,
+    })));
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Urgent Leads");
+    XLSX.writeFile(wb, "urgent-leads.xlsx");
   }
 
   const radarData = [
