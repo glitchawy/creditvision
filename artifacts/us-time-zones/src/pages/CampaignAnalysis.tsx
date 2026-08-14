@@ -306,20 +306,35 @@ function Dashboard({ data, agents, onReset }: { data: ParseResult; agents: strin
     }
     if (queuedRows.length === 0) return;
 
-    const headers = ["Action Queue(s)", "Name", "Phone", "Status", "Stage", "Agent", "Days Old", "Calls", "Inactive Days", "Created"];
-    const escape  = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
-    const lines   = [
-      headers.join(","),
-      ...queuedRows.map(r =>
-        [r.queues, r.name, r.phone, r.status, r.stage, r.agent, r.daysOld, r.calls, r.inactiveDays, r.created]
-          .map(escape).join(",")
+    const escape = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
+    const csvDownload = (headers: string[], rowArrays: (string | number)[][], filename: string) => {
+      const lines = [headers.join(","), ...rowArrays.map(cols => cols.map(escape).join(","))];
+      const blob  = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+      const url   = URL.createObjectURL(blob);
+      const link  = document.createElement("a");
+      link.href = url; link.download = filename; link.click(); URL.revokeObjectURL(url);
+    };
+
+    csvDownload(
+      ["Action Queue(s)", "Name", "Phone", "Status", "Stage", "Agent", "Days Old", "Calls", "Inactive Days", "Created"],
+      queuedRows.map(r => [r.queues, r.name, r.phone, r.status, r.stage, r.agent, r.daysOld, r.calls, r.inactiveDays, r.created]),
+      "action-queue-leads.csv"
+    );
+  }
+
+  function downloadUrgentLeadsCSV() {
+    if (a.urgentLeads.length === 0) return;
+    const escape = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
+    const lines  = [
+      ["Priority", "Full Name", "Agent", "Status", "Stage", "Days Old", "# Calls", "Inactive Days", "Created"].join(","),
+      ...a.urgentLeads.map(r =>
+        [r.priority, r.name, r.agent, r.status, r.stage, r.daysOld, r.calls, r.inactiveDays, r.created].map(escape).join(",")
       ),
     ];
     const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
     const url  = URL.createObjectURL(blob);
-    const a    = document.createElement("a");
-    a.href = url; a.download = `action-queue-leads.csv`;
-    a.click(); URL.revokeObjectURL(url);
+    const link = document.createElement("a");
+    link.href = url; link.download = "urgent-leads.csv"; link.click(); URL.revokeObjectURL(url);
   }
 
   const radarData = [
@@ -600,7 +615,15 @@ function Dashboard({ data, agents, onReset }: { data: ParseResult; agents: strin
       {/* Call Activity Alert */}
       {a.urgentLeads.length > 0 && (
         <div className="bg-[#0a1628] border border-amber-500/20 rounded-2xl p-5 print-avoid-break">
-          <SectionTitle>Call Activity Alert — Leads Needing Urgent Follow-Up</SectionTitle>
+          <div className="flex items-center justify-between mb-1">
+            <div className="text-[10px] font-bold text-white/30 uppercase tracking-widest">Call Activity Alert — Leads Needing Urgent Follow-Up</div>
+            <button
+              onClick={downloadUrgentLeadsCSV}
+              className="no-print flex items-center gap-1.5 px-3 py-1.5 bg-sky-600/20 hover:bg-sky-600/35 border border-sky-500/25 rounded-lg text-xs font-bold text-sky-300 transition"
+            >
+              <Download className="w-3 h-3" /> Export CSV
+            </button>
+          </div>
           <div className="text-[10px] text-white/30 mb-3">3+ days old with ≤2 calls — these are going cold</div>
           <div className="flex gap-6 mb-4 flex-wrap">
             <div>
