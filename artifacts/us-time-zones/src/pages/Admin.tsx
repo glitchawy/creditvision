@@ -1357,6 +1357,45 @@ function CompModal({
   );
 }
 
+function PurgeOrphanedAwardsButton({ adminPw }: { adminPw: string }) {
+  const [status, setStatus] = useState<"idle" | "loading" | "done" | "error">("idle");
+  const [deleted, setDeleted] = useState(0);
+
+  async function handlePurge() {
+    if (!confirm("This will permanently delete all competition awards that have no parent competition. Continue?")) return;
+    setStatus("loading");
+    try {
+      const r = await fetch("/api/counter/competitions/awards/orphaned", {
+        method: "DELETE",
+        headers: { "x-admin-secret": adminPw },
+      });
+      const d = await r.json() as { deleted?: number; error?: string };
+      if (!r.ok) throw new Error(d.error ?? "Failed");
+      setDeleted(d.deleted ?? 0);
+      setStatus("done");
+    } catch {
+      setStatus("error");
+    }
+  }
+
+  if (status === "done") return (
+    <p className="text-emerald-400 text-xs font-semibold">
+      ✓ Removed {deleted} orphaned award{deleted !== 1 ? "s" : ""}. Refresh the page to see updated bonuses.
+    </p>
+  );
+
+  return (
+    <button
+      onClick={handlePurge}
+      disabled={status === "loading"}
+      className="flex items-center gap-2 px-4 py-2 bg-red-600/15 hover:bg-red-600/25 border border-red-500/25 rounded-xl text-xs font-bold text-red-400 transition disabled:opacity-50"
+    >
+      <Trash2 className="w-3.5 h-3.5" />
+      {status === "loading" ? "Purging…" : status === "error" ? "Error — retry" : "Purge orphaned awards"}
+    </button>
+  );
+}
+
 function AwardModal({
   competition, users, adminPw, month, onClose, onDone,
 }: {
@@ -1632,6 +1671,7 @@ function CompetitionManagement({ adminPw }: { adminPw: string }) {
             className="flex items-center gap-2 px-4 py-2 bg-amber-600/20 hover:bg-amber-600/30 border border-amber-500/25 rounded-xl text-xs font-bold text-amber-300 transition">
             <Plus className="w-3.5 h-3.5" /> Create first competition
           </button>
+          <PurgeOrphanedAwardsButton adminPw={adminPw} />
         </div>
       )}
 

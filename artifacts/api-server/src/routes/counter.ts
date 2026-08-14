@@ -612,8 +612,23 @@ router.patch("/counter/competitions/:id", adminSecretLimiter, async (req, res) =
 
 router.delete("/counter/competitions/:id", adminSecretLimiter, async (req, res) => {
   if (!requireAdmin(req, res)) return;
-  await db.delete(counterCompetitionsTable).where(eq(counterCompetitionsTable.id, req.params["id"] as string));
+  const id = req.params["id"] as string;
+  // Cascade: remove all awards for this competition before deleting the competition itself
+  await db.delete(counterCompetitionAwardsTable).where(eq(counterCompetitionAwardsTable.competitionId, id));
+  await db.delete(counterCompetitionsTable).where(eq(counterCompetitionsTable.id, id));
   res.json({ ok: true });
+});
+
+/* Delete all awards whose competition no longer exists (orphan cleanup) */
+router.delete("/counter/competitions/awards/orphaned", adminSecretLimiter, async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const allCompIds = (await db.select({ id: counterCompetitionsTable.id }).from(counterCompetitionsTable)).map(r => r.id);
+  const allAwards = await db.select({ id: counterCompetitionAwardsTable.id, competitionId: counterCompetitionAwardsTable.competitionId })
+    .from(counterCompetitionAwardsTable);
+  const orphanIds = allAwards.filter(a => !allCompIds.includes(a.competitionId)).map(a => a.id);
+  if (orphanIds.length === 0) { res.json({ deleted: 0 }); return; }
+  await Promise.all(orphanIds.map(id => db.delete(counterCompetitionAwardsTable).where(eq(counterCompetitionAwardsTable.id, id))));
+  res.json({ deleted: orphanIds.length });
 });
 
 router.post("/counter/competitions/:id/awards", adminSecretLimiter, async (req, res) => {
