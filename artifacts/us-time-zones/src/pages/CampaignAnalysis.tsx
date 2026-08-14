@@ -292,6 +292,36 @@ function Dashboard({ data, agents, onReset }: { data: ParseResult; agents: strin
 
   if (!a) return null;
 
+  function downloadActionQueueCSV() {
+    // Determine which queue(s) each lead belongs to
+    const queuedRows: Array<CampaignRow & { queues: string }> = [];
+    for (const r of filteredRows) {
+      const tags: string[] = [];
+      if (isCallback(r.status))      tags.push("Requested Callback");
+      if (r.inactiveDays >= 7)       tags.push("7+ Inactive Days");
+      if (!r.phone.trim())           tags.push("Missing Phone");
+      if (isBadPhone(r.status))      tags.push("Bad Phone Number");
+      if (isDoNotCall(r.status))     tags.push("Do Not Call");
+      if (tags.length > 0) queuedRows.push({ ...r, queues: tags.join(" | ") });
+    }
+    if (queuedRows.length === 0) return;
+
+    const headers = ["Action Queue(s)", "Name", "Phone", "Status", "Stage", "Agent", "Days Old", "Calls", "Inactive Days", "Created"];
+    const escape  = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
+    const lines   = [
+      headers.join(","),
+      ...queuedRows.map(r =>
+        [r.queues, r.name, r.phone, r.status, r.stage, r.agent, r.daysOld, r.calls, r.inactiveDays, r.created]
+          .map(escape).join(",")
+      ),
+    ];
+    const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+    const url  = URL.createObjectURL(blob);
+    const a    = document.createElement("a");
+    a.href = url; a.download = `action-queue-leads.csv`;
+    a.click(); URL.revokeObjectURL(url);
+  }
+
   const radarData = [
     { metric: "Reach",      value: a.rates.reachRate * 100 },
     { metric: "Connected",  value: a.rates.connectedRate * 100 },
@@ -430,7 +460,15 @@ function Dashboard({ data, agents, onReset }: { data: ParseResult; agents: strin
 
       {/* Action Queues */}
       <div className="bg-[#0a1628] border border-white/8 rounded-2xl p-5 print-avoid-break">
-        <SectionTitle>Action Queues</SectionTitle>
+        <div className="flex items-center justify-between mb-4">
+          <div className="text-[10px] font-bold text-white/30 uppercase tracking-widest">Action Queues</div>
+          <button
+            onClick={downloadActionQueueCSV}
+            className="no-print flex items-center gap-1.5 px-3 py-1.5 bg-sky-600/20 hover:bg-sky-600/35 border border-sky-500/25 rounded-lg text-xs font-bold text-sky-300 transition"
+          >
+            <Download className="w-3 h-3" /> Export CSV
+          </button>
+        </div>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
           {a.actionQueues.map(q => (
             <div key={q.queue} className="bg-[#0f1f38] rounded-xl p-4 flex flex-col gap-1">
