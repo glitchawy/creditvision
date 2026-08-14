@@ -60,7 +60,12 @@ export function calcKuberBonus(
   todayCallCount: number,
   todayTalkSeconds: number,
 ) {
-  const conversionRate = leadsAssigned > 0 ? (dealCount / leadsAssigned) * 100 : 0;
+  // Use the greater of leadsAssigned or dealCount as denominator so that:
+  // 1. Agents with 0 leads assigned but real deals still earn conversion/accelerator bonuses
+  //    (treats their deals as 100% conversion rather than 0%)
+  // 2. Stale leadsAssigned data (fewer leads than deals) never inflates the rate above 100%
+  const effectiveLeads = Math.max(leadsAssigned, dealCount);
+  const conversionRate = effectiveLeads > 0 ? (dealCount / effectiveLeads) * 100 : 0;
   let perEnrollmentRate = 0;
   if (conversionRate >= 16)      perEnrollmentRate = 70;
   else if (conversionRate >= 14) perEnrollmentRate = 55;
