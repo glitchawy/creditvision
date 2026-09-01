@@ -1,2 +1,3 @@
 - [Express TS early returns](express-ts-early-returns.md) — `return res.status(X).json(...)` causes TS7030 in Express 5; use `{ res.status(X).json(...); return; }` instead.
 - [Kuber New qualification](kuber-new-qualification.md) — logged enrollments drive estimates; monthly category leaders automatically receive champion bonuses.
+- [Queue access control](queue-access-control.md) — queue viewing is available to agents, but all queue mutations require the verified admin session header.

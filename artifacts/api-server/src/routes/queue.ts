@@ -1,9 +1,18 @@
-import { Router } from "express";
+import { Router, type Request, type Response, type NextFunction } from "express";
 import { eq, asc, desc, max } from "drizzle-orm";
 import { db, queuesTable, queueAgentsTable, queueCallsTable } from "@workspace/db";
 import { requireAgentAuth } from "../lib/require-agent-auth.js";
 
 const router = Router();
+
+function requireQueueAdmin(req: Request, res: Response, next: NextFunction) {
+  const secret = process.env["ADMIN_PASSWORD"] || process.env["SESSION_SECRET"];
+  if (!secret || req.headers["x-admin-secret"] !== secret) {
+    res.status(403).json({ error: "Admin access required to modify queues" });
+    return;
+  }
+  next();
+}
 
 /* ─── List all queues (summary) ─────────────────────────────── */
 router.get("/queues", requireAgentAuth, async (_req, res) => {
@@ -35,7 +44,7 @@ router.get("/queues", requireAgentAuth, async (_req, res) => {
 });
 
 /* ─── Create a queue ─────────────────────────────────────────── */
-router.post("/queues", requireAgentAuth, async (req, res) => {
+router.post("/queues", requireAgentAuth, requireQueueAdmin, async (req, res) => {
   const { name } = req.body as { name?: string };
   if (!name?.trim()) { res.status(400).json({ error: "name is required" }); return; }
   const [q] = await db.insert(queuesTable).values({ name: name.trim() }).returning();
@@ -43,7 +52,7 @@ router.post("/queues", requireAgentAuth, async (req, res) => {
 });
 
 /* ─── Delete a queue ─────────────────────────────────────────── */
-router.delete("/queues/:id", requireAgentAuth, async (req, res) => {
+router.delete("/queues/:id", requireAgentAuth, requireQueueAdmin, async (req, res) => {
   const queueId = req.params["id"] as string;
   const deleted = await db.delete(queuesTable).where(eq(queuesTable.id, queueId)).returning();
   if (!deleted.length) { res.status(404).json({ error: "Not found" }); return; }
@@ -69,7 +78,7 @@ router.get("/queues/:id", requireAgentAuth, async (req, res) => {
 });
 
 /* ─── Add an agent ───────────────────────────────────────────── */
-router.post("/queues/:id/agents", requireAgentAuth, async (req, res) => {
+router.post("/queues/:id/agents", requireAgentAuth, requireQueueAdmin, async (req, res) => {
   const queueId = req.params["id"] as string;
   const [q] = await db.select().from(queuesTable).where(eq(queuesTable.id, queueId));
   if (!q) { res.status(404).json({ error: "Not found" }); return; }
@@ -90,7 +99,7 @@ router.post("/queues/:id/agents", requireAgentAuth, async (req, res) => {
 });
 
 /* ─── Remove an agent ────────────────────────────────────────── */
-router.delete("/queues/:id/agents/:agentId", requireAgentAuth, async (req, res) => {
+router.delete("/queues/:id/agents/:agentId", requireAgentAuth, requireQueueAdmin, async (req, res) => {
   const queueId = req.params["id"] as string;
   const agentParamId = req.params["agentId"] as string;
   const deleted = await db
@@ -111,8 +120,8 @@ router.delete("/queues/:id/agents/:agentId", requireAgentAuth, async (req, res) 
   res.status(204).end();
 });
 
-/* ─── Acknowledge — any agent can take the call ──────────────── */
-router.post("/queues/:id/acknowledge", requireAgentAuth, async (req, res) => {
+/* ─── Acknowledge — admins only; regular agents have read-only access ── */
+router.post("/queues/:id/acknowledge", requireAgentAuth, requireQueueAdmin, async (req, res) => {
   const queueId = req.params["id"] as string;
   const { agentId } = req.body as { agentId?: string };
   if (!agentId) { res.status(400).json({ error: "agentId is required" }); return; }
