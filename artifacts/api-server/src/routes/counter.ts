@@ -6,7 +6,7 @@ import { promisify } from "util";
 import bcrypt from "bcryptjs";
 import { signAgentToken, requireAgentAuth, type AuthenticatedRequest } from "../lib/require-agent-auth.js";
 import { adminSecretLimiter, loginLimiter } from "../lib/rate-limiters.js";
-import { calcKuberNewBonus } from "../lib/bonus-calc.js";
+import { calcKuberNewBonus, calcKuberNewChampionAwards } from "../lib/bonus-calc.js";
 import {
   db,
   counterUsersTable,
@@ -284,7 +284,7 @@ router.get("/counter/users/:userId/enrollments", requireAgentAuth, async (req, r
   const agentId = (req as AuthenticatedRequest).agentId;
   if (req.params.userId !== agentId) { res.status(403).json({ error: "Forbidden" }); return; }
   const month = (req.query.month as string) || monthKey();
-  const [user, rows, todayStats, leadsRow] = await Promise.all([
+  const [user, rows, todayStats, leadsRow, kuberNewUsers, monthEnrollments] = await Promise.all([
     db.select({ plan: counterUsersTable.plan }).from(counterUsersTable)
       .where(eq(counterUsersTable.id, req.params.userId)).then((r) => r[0] ?? null),
     db.select().from(counterEnrollmentsTable)
@@ -296,6 +296,10 @@ router.get("/counter/users/:userId/enrollments", requireAgentAuth, async (req, r
     db.select().from(counterMonthlyLeadsTable)
       .where(and(eq(counterMonthlyLeadsTable.userId, req.params.userId), eq(counterMonthlyLeadsTable.month, month)))
       .then((r) => r[0] ?? null),
+    db.select({ id: counterUsersTable.id, plan: counterUsersTable.plan }).from(counterUsersTable)
+      .where(eq(counterUsersTable.plan, "Kuber New")),
+    db.select().from(counterEnrollmentsTable)
+      .where(eq(counterEnrollmentsTable.month, month)),
   ]);
 
   const plan          = (user?.plan ?? "RMS") as Plan;
@@ -309,6 +313,14 @@ router.get("/counter/users/:userId/enrollments", requireAgentAuth, async (req, r
   const kuberRows = plan === "Both" ? rows.filter((r) => r.planAssigned === "Kuber")
                   : plan === "Kuber" ? rows : [];
   const kuberNewRows = plan === "Kuber New" ? rows : [];
+  const championAwards = calcKuberNewChampionAwards(kuberNewUsers.map((newUser) => {
+    const userEnrollments = monthEnrollments.filter((enrollment) => enrollment.userId === newUser.id);
+    return {
+      userId: newUser.id,
+      dealCount: userEnrollments.length,
+      debtCents: userEnrollments.reduce((sum, enrollment) => sum + enrollment.enrolledAmountCents, 0),
+    };
+  })).get(req.params.userId) ?? { dealsChampionBonus: 0, debtChampionBonus: 0 };
 
   const rmsDebtCents = rmsRows.reduce((s, r) => s + r.enrolledAmountCents, 0);
   const kuberNewDebtCents = kuberNewRows.reduce((s, r) => s + r.enrolledAmountCents, 0);
@@ -317,7 +329,7 @@ router.get("/counter/users/:userId/enrollments", requireAgentAuth, async (req, r
 
   const rmsBonus   = (plan === "RMS"   || plan === "Both") ? calcRmsBonus(rmsRows.length, rmsDebtCents, rmsF5, calls, talk)        : null;
   const kuberBonus = (plan === "Kuber" || plan === "Both") ? calcKuberBonus(kuberRows.length, leadsAssigned, kuberF5, calls, talk) : null;
-  const kuberNewBonus = plan === "Kuber New" ? calcKuberNewBonus(kuberNewRows.length, kuberNewDebtCents) : null;
+  const kuberNewBonus = plan === "Kuber New" ? calcKuberNewBonus(kuberNewRows.length, kuberNewDebtCents, championAwards) : null;
 
   res.json({
     enrollments: rows,
@@ -432,6 +444,22 @@ router.get("/counter/leaderboard", requireAgentAuth, async (req, res) => {
       .where(eq(counterCompetitionAwardsTable.month, month)),
   ]);
 
+  const monthEnrollmentsForChampions = await db.select({
+    userId: counterEnrollmentsTable.userId,
+    enrolledAmountCents: counterEnrollmentsTable.enrolledAmountCents,
+  }).from(counterEnrollmentsTable)
+    .where(eq(counterEnrollmentsTable.month, month));
+  const kuberNewChampionAwards = calcKuberNewChampionAwards(users
+    .filter((user) => user.plan === "Kuber New")
+    .map((user) => {
+      const userEnrollments = monthEnrollmentsForChampions.filter((enrollment) => enrollment.userId === user.id);
+      return {
+        userId: user.id,
+        dealCount: userEnrollments.length,
+        debtCents: userEnrollments.reduce((sum, enrollment) => sum + enrollment.enrolledAmountCents, 0),
+      };
+    }));
+
   // Build userId -> total competition bonus cents map
   const compBonusMap = new Map<string, number>();
   for (const award of allCompAwards) {
@@ -469,7 +497,9 @@ router.get("/counter/leaderboard", requireAgentAuth, async (req, res) => {
 
     const rmsBonus   = (plan === "RMS"   || plan === "Both") ? calcRmsBonus(rmsEnrollments.length, totalDebtCents, rmsF5, calls, talk)           : null;
     const kuberBonus = (plan === "Kuber" || plan === "Both") ? calcKuberBonus(kuberEnrollments.length, leadsAssigned, kuberF5, calls, talk) : null;
-    const kuberNewBonus = plan === "Kuber New" ? calcKuberNewBonus(kuberNewEnrollments.length, kuberNewDebtCents) : null;
+    const kuberNewBonus = plan === "Kuber New"
+      ? calcKuberNewBonus(kuberNewEnrollments.length, kuberNewDebtCents, kuberNewChampionAwards.get(user.id))
+      : null;
     const primary    = rmsBonus ?? kuberBonus ?? kuberNewBonus!;
 
     const competitionBonusCents = compBonusMap.get(user.id) ?? 0;

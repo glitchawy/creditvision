@@ -98,7 +98,37 @@ export function calcKuberBonus(
   };
 }
 
-export function calcKuberNewBonus(dealCount: number, totalDebtCents: number) {
+export interface KuberNewChampionMetric {
+  userId: string;
+  dealCount: number;
+  debtCents: number;
+}
+
+export interface KuberNewChampionAwards {
+  dealsChampionBonus: number;
+  debtChampionBonus: number;
+}
+
+export function calcKuberNewChampionAwards(metrics: KuberNewChampionMetric[]): Map<string, KuberNewChampionAwards> {
+  const awards = new Map<string, KuberNewChampionAwards>();
+  const active = metrics.filter((metric) => metric.dealCount > 0);
+  const topDeals = active.length > 0 ? Math.max(...active.map((metric) => metric.dealCount)) : 0;
+  const topDebt = active.length > 0 ? Math.max(...active.map((metric) => metric.debtCents)) : 0;
+
+  for (const metric of active) {
+    awards.set(metric.userId, {
+      dealsChampionBonus: metric.dealCount === topDeals ? 250 : 0,
+      debtChampionBonus: metric.debtCents === topDebt ? 250 : 0,
+    });
+  }
+  return awards;
+}
+
+export function calcKuberNewBonus(
+  dealCount: number,
+  totalDebtCents: number,
+  championAwards: KuberNewChampionAwards = { dealsChampionBonus: 0, debtChampionBonus: 0 },
+) {
   const totalDebt = totalDebtCents / 100;
   const enrollmentBonus = dealCount * 25;
 
@@ -118,10 +148,14 @@ export function calcKuberNewBonus(dealCount: number, totalDebtCents: number) {
   }
 
   const monthlyMet = dealCount > 0;
+  const championBonus = championAwards.dealsChampionBonus + championAwards.debtChampionBonus;
   return {
     enrollmentBonus,
     productionBonus,
-    total: enrollmentBonus + productionBonus,
+    dealsChampionBonus: championAwards.dealsChampionBonus,
+    debtChampionBonus: championAwards.debtChampionBonus,
+    championBonus,
+    total: enrollmentBonus + productionBonus + championBonus,
     eligible: monthlyMet,
     monthlyMet,
     todayActivityMet: true,

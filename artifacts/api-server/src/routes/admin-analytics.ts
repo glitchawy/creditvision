@@ -14,7 +14,7 @@ import {
   agentGoalsTable,
 } from "@workspace/db";
 import {
-  todayKey, monthKey, final5DayCount, calcRmsBonus, calcKuberBonus, calcKuberNewBonus,
+  todayKey, monthKey, final5DayCount, calcRmsBonus, calcKuberBonus, calcKuberNewBonus, calcKuberNewChampionAwards,
 } from "../lib/bonus-calc.js";
 import { logger } from "../lib/logger.js";
 
@@ -98,6 +98,16 @@ router.get("/admin/analytics", adminSecretLimiter, async (req, res) => {
   for (const a of awards) {
     compBonusMap.set(a.userId, (compBonusMap.get(a.userId) ?? 0) + a.prizeCents);
   }
+  const kuberNewChampionAwards = calcKuberNewChampionAwards(users
+    .filter((user) => user.plan === "Kuber New")
+    .map((user) => {
+      const userEnrollments = enrollmentsByUser.get(user.id) ?? [];
+      return {
+        userId: user.id,
+        dealCount: userEnrollments.length,
+        debtCents: userEnrollments.reduce((sum, enrollment) => sum + enrollment.enrolledAmountCents, 0),
+      };
+    }));
 
   const agentStats = users.map(user => {
     const plan = user.plan as Plan;
@@ -121,7 +131,9 @@ router.get("/admin/analytics", adminSecretLimiter, async (req, res) => {
 
     const rmsBonus   = (plan === "RMS"   || plan === "Both") ? calcRmsBonus(rmsE.length, rmsDebtCents, rmsF5, calls, talk) : null;
     const kuberBonus = (plan === "Kuber" || plan === "Both") ? calcKuberBonus(kuberE.length, leadsAssigned, kuberF5, calls, talk) : null;
-    const kuberNewBonus = plan === "Kuber New" ? calcKuberNewBonus(kuberNewE.length, kuberNewDebtCents) : null;
+    const kuberNewBonus = plan === "Kuber New"
+      ? calcKuberNewBonus(kuberNewE.length, kuberNewDebtCents, kuberNewChampionAwards.get(user.id))
+      : null;
     const compBonusCents = compBonusMap.get(user.id) ?? 0;
 
     const goals = goalsMap.get(user.id);

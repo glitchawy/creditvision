@@ -7,4 +7,6 @@ Treat each logged Kuber New enrollment as the working qualified-funded count for
 
 **Why:** The source plan requires these checks, but enrollment records currently have no fields that can prove them.
 
-**How to apply:** Do not automatically add monthly champion prizes to the formula. Administer the two $250 champion awards through the existing competition-award system unless explicit qualification fields and winner finalization are added later.
+Automatically add $250 to the monthly bonus calculation for the Kuber New agent with the most enrollments and $250 for the agent with the highest enrolled debt. One agent receives both when leading both categories; tied leaders receive the applicable award.
+
+**How to apply:** Recalculate these champion awards from all Kuber New users for the selected month in agent summaries, leaderboards, and admin analytics. Keep manually administered competition prizes separate.

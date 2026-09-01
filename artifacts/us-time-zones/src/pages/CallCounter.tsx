@@ -34,6 +34,7 @@ interface KuberBonus {
 }
 interface KuberNewBonus {
   enrollmentBonus: number; productionBonus: number;
+  dealsChampionBonus: number; debtChampionBonus: number; championBonus: number;
   total: number; eligible: boolean; monthlyMet: boolean; todayActivityMet: boolean;
   qualifiedFundedEnrollments: number; enrolledDebtCents: number;
 }
@@ -346,6 +347,8 @@ function BonusCard({ summary, competitionBonusCents = 0, egpRate = null, egpUpda
   const kuberNewRows = kuberNewBonus ? [
     { label: `Qualified funded enrollments ($25 × ${dealCount})`, amount: kuberNewBonus.enrollmentBonus },
     { label: `Monthly production milestone (${fmtMoney(totalDebtCents)} debt)`, amount: kuberNewBonus.productionBonus },
+    { label: "Monthly Deals Champion — highest enrollment count", amount: kuberNewBonus.dealsChampionBonus },
+    { label: "Monthly Debt Champion — highest enrolled debt", amount: kuberNewBonus.debtChampionBonus },
   ].filter((r) => r.amount > 0) : [];
 
   return (
@@ -626,7 +629,7 @@ function BonusStructureCard({ plan }: { plan: Plan }) {
                 </div>
               </div>
               <div className="bg-white/3 border border-white/5 rounded-xl px-4 py-2.5 text-xs text-white/35">
-                Bonuses are paid after the 15th of the following month, after first-draft, retention, quality, and compliance verification.
+                Champion awards are calculated automatically from Kuber New monthly totals. Bonuses are paid after the 15th of the following month, after first-draft, retention, quality, and compliance verification.
               </div>
             </div>
           )}
