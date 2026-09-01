@@ -324,8 +324,9 @@ function Dashboard({ data, agents, onReset }: { data: ParseResult; agents: strin
   }
 
   function downloadUrgentLeadsCSV() {
-    if (a.urgentLeads.length === 0) return;
-    const ws = XLSX.utils.json_to_sheet(a.urgentLeads.map(r => ({
+    const urgentLeads = a?.urgentLeads ?? [];
+    if (urgentLeads.length === 0) return;
+    const ws = XLSX.utils.json_to_sheet(urgentLeads.map(r => ({
       "Priority": r.priority,
       "Full Name": r.name,
       "Agent": r.agent,

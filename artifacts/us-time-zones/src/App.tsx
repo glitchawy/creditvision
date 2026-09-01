@@ -525,6 +525,8 @@ const NAV_OVERFLOW = [
   { path: "/knowledge/ai",        label: "AI Chat",     icon: MessageCircle },
   { path: "/knowledge/objection", label: "Objections",  icon: Zap           },
   { path: "/knowledge/history",   label: "History",     icon: History       },
+  { path: "/trainer",             label: "Knowledge Check", icon: ClipboardCheck },
+  { path: "/queue",               label: "Queue Stacks", icon: ClipboardList },
   { path: "/coaching",            label: "Coaching",    icon: ClipboardList },
   { path: "/briefing",            label: "Briefing",    icon: Monitor       },
   { path: "/time-zones",          label: "Time Zones",  icon: Clock         },
