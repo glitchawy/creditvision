@@ -14,12 +14,12 @@ import {
   agentGoalsTable,
 } from "@workspace/db";
 import {
-  todayKey, monthKey, final5DayCount, calcRmsBonus, calcKuberBonus,
+  todayKey, monthKey, final5DayCount, calcRmsBonus, calcKuberBonus, calcKuberNewBonus,
 } from "../lib/bonus-calc.js";
 import { logger } from "../lib/logger.js";
 
 const router = Router();
-type Plan = "RMS" | "Kuber" | "Both";
+type Plan = "RMS" | "Kuber" | "Kuber New" | "Both";
 
 function requireAdmin(req: Request, res: Response): boolean {
   const secret = process.env["ADMIN_PASSWORD"] || process.env["SESSION_SECRET"];
@@ -111,14 +111,17 @@ router.get("/admin/analytics", adminSecretLimiter, async (req, res) => {
                  : plan === "RMS"  ? enrollments : [];
     const kuberE = plan === "Both" ? enrollments.filter(e => e.planAssigned === "Kuber")
                  : plan === "Kuber" ? enrollments : [];
+    const kuberNewE = plan === "Kuber New" ? enrollments : [];
 
     const rmsDebtCents   = rmsE.reduce((s, e) => s + e.enrolledAmountCents, 0);
     const kuberDebtCents = kuberE.reduce((s, e) => s + e.enrolledAmountCents, 0);
+    const kuberNewDebtCents = kuberNewE.reduce((s, e) => s + e.enrolledAmountCents, 0);
     const rmsF5   = final5DayCount(rmsE);
     const kuberF5 = final5DayCount(kuberE);
 
     const rmsBonus   = (plan === "RMS"   || plan === "Both") ? calcRmsBonus(rmsE.length, rmsDebtCents, rmsF5, calls, talk) : null;
     const kuberBonus = (plan === "Kuber" || plan === "Both") ? calcKuberBonus(kuberE.length, leadsAssigned, kuberF5, calls, talk) : null;
+    const kuberNewBonus = plan === "Kuber New" ? calcKuberNewBonus(kuberNewE.length, kuberNewDebtCents) : null;
     const compBonusCents = compBonusMap.get(user.id) ?? 0;
 
     const goals = goalsMap.get(user.id);
@@ -129,17 +132,20 @@ router.get("/admin/analytics", adminSecretLimiter, async (req, res) => {
       monthDealCount: enrollments.length,
       rmsDealCount: rmsE.length,
       kuberDealCount: kuberE.length,
-      monthDebtCents: rmsDebtCents + kuberDebtCents,
+      kuberNewDealCount: kuberNewE.length,
+      monthDebtCents: rmsDebtCents + kuberDebtCents + kuberNewDebtCents,
       rmsDebtCents,
       kuberDebtCents,
+      kuberNewDebtCents,
       leadsAssigned,
       todayCallCount: calls,
       todayTalkSeconds: talk,
-      estimatedBonus: (rmsBonus?.total ?? 0) + (kuberBonus?.total ?? 0) + compBonusCents / 100,
+      estimatedBonus: (rmsBonus?.total ?? 0) + (kuberBonus?.total ?? 0) + (kuberNewBonus?.total ?? 0) + compBonusCents / 100,
       competitionBonusCents: compBonusCents,
-      bonusEligible: (rmsBonus ?? kuberBonus)?.eligible ?? false,
+      bonusEligible: (rmsBonus ?? kuberBonus ?? kuberNewBonus)?.eligible ?? false,
       rmsBonus,
       kuberBonus,
+      kuberNewBonus,
       goals: {
         dailyCallTarget:    goals?.dailyCallTarget    ?? 100,
         dailyTalkMinTarget: goals?.dailyTalkMinTarget ?? 150,

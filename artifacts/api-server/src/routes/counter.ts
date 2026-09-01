@@ -6,6 +6,7 @@ import { promisify } from "util";
 import bcrypt from "bcryptjs";
 import { signAgentToken, requireAgentAuth, type AuthenticatedRequest } from "../lib/require-agent-auth.js";
 import { adminSecretLimiter, loginLimiter } from "../lib/rate-limiters.js";
+import { calcKuberNewBonus } from "../lib/bonus-calc.js";
 import {
   db,
   counterUsersTable,
@@ -175,7 +176,7 @@ router.post("/counter/admin/reset-password", adminSecretLimiter, async (req, res
 });
 
 /* ─── Auth ───────────────────────────────────────────────────── */
-const VALID_PLANS = ["RMS", "Kuber", "Both", "QA"] as const;
+const VALID_PLANS = ["RMS", "Kuber", "Kuber New", "Both", "QA"] as const;
 type Plan = (typeof VALID_PLANS)[number];
 
 router.post("/counter/register", adminSecretLimiter, async (req, res) => {
@@ -185,7 +186,7 @@ router.post("/counter/register", adminSecretLimiter, async (req, res) => {
     res.status(400).json({ error: "username and password are required" }); return;
   }
   if (!plan || !VALID_PLANS.includes(plan as Plan)) {
-    res.status(400).json({ error: "plan must be RMS, Kuber, or Both" }); return;
+    res.status(400).json({ error: "plan must be RMS, Kuber, Kuber New, Both, or QA" }); return;
   }
   const exists = await db.select({ id: counterUsersTable.id }).from(counterUsersTable)
     .where(eq(counterUsersTable.username, username.trim().toLowerCase()));
@@ -307,17 +308,20 @@ router.get("/counter/users/:userId/enrollments", requireAgentAuth, async (req, r
                   : plan === "RMS"  ? rows : [];
   const kuberRows = plan === "Both" ? rows.filter((r) => r.planAssigned === "Kuber")
                   : plan === "Kuber" ? rows : [];
+  const kuberNewRows = plan === "Kuber New" ? rows : [];
 
   const rmsDebtCents = rmsRows.reduce((s, r) => s + r.enrolledAmountCents, 0);
+  const kuberNewDebtCents = kuberNewRows.reduce((s, r) => s + r.enrolledAmountCents, 0);
   const rmsF5        = final5DayCount(rmsRows);
   const kuberF5      = final5DayCount(kuberRows);
 
   const rmsBonus   = (plan === "RMS"   || plan === "Both") ? calcRmsBonus(rmsRows.length, rmsDebtCents, rmsF5, calls, talk)        : null;
   const kuberBonus = (plan === "Kuber" || plan === "Both") ? calcKuberBonus(kuberRows.length, leadsAssigned, kuberF5, calls, talk) : null;
+  const kuberNewBonus = plan === "Kuber New" ? calcKuberNewBonus(kuberNewRows.length, kuberNewDebtCents) : null;
 
   res.json({
     enrollments: rows,
-    totalDebtCents: rmsDebtCents,
+    totalDebtCents: plan === "Kuber New" ? kuberNewDebtCents : rmsDebtCents,
     dealCount: rows.length,
     rmsDealCount: rmsRows.length,
     kuberDealCount: kuberRows.length,
@@ -326,7 +330,8 @@ router.get("/counter/users/:userId/enrollments", requireAgentAuth, async (req, r
     plan,
     rmsBonus,
     kuberBonus,
-    bonus: rmsBonus ?? kuberBonus,
+    kuberNewBonus,
+    bonus: rmsBonus ?? kuberBonus ?? kuberNewBonus,
   });
 });
 
@@ -344,7 +349,7 @@ router.post("/counter/users/:userId/enrollments", requireAgentAuth, async (req, 
   // "Both" users may pass planAssigned ("RMS" or "Kuber"); single-plan users always use their own plan
   const assignedPlan: "RMS" | "Kuber" =
     userPlan === "Both"  ? (planAssigned === "Kuber" ? "Kuber" : "RMS")
-    : userPlan === "Kuber" ? "Kuber" : "RMS";
+    : userPlan === "Kuber" || userPlan === "Kuber New" ? "Kuber" : "RMS";
 
   const dateStr    = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : todayKey();
   const month      = dateStr.slice(0, 7);
@@ -454,15 +459,18 @@ router.get("/counter/leaderboard", requireAgentAuth, async (req, res) => {
                            : plan === "RMS"  ? enrollments : [];
     const kuberEnrollments = plan === "Both" ? enrollments.filter((e) => e.planAssigned === "Kuber")
                            : plan === "Kuber" ? enrollments : [];
+    const kuberNewEnrollments = plan === "Kuber New" ? enrollments : [];
 
     const totalDebtCents = rmsEnrollments.reduce((s, e) => s + e.enrolledAmountCents, 0);
     const rmsF5          = final5DayCount(rmsEnrollments);
     const kuberF5        = final5DayCount(kuberEnrollments);
     const kuberDebtCents = kuberEnrollments.reduce((s, e) => s + e.enrolledAmountCents, 0);
+    const kuberNewDebtCents = kuberNewEnrollments.reduce((s, e) => s + e.enrolledAmountCents, 0);
 
     const rmsBonus   = (plan === "RMS"   || plan === "Both") ? calcRmsBonus(rmsEnrollments.length, totalDebtCents, rmsF5, calls, talk)           : null;
     const kuberBonus = (plan === "Kuber" || plan === "Both") ? calcKuberBonus(kuberEnrollments.length, leadsAssigned, kuberF5, calls, talk) : null;
-    const primary    = rmsBonus ?? kuberBonus!;
+    const kuberNewBonus = plan === "Kuber New" ? calcKuberNewBonus(kuberNewEnrollments.length, kuberNewDebtCents) : null;
+    const primary    = rmsBonus ?? kuberBonus ?? kuberNewBonus!;
 
     const competitionBonusCents = compBonusMap.get(user.id) ?? 0;
 
@@ -477,15 +485,17 @@ router.get("/counter/leaderboard", requireAgentAuth, async (req, res) => {
       kuberDealCount: kuberEnrollments.length,
       rmsEnrolledDebtCents: totalDebtCents,
       kuberEnrolledDebtCents: kuberDebtCents,
-      monthEnrolledDebtCents: totalDebtCents + kuberDebtCents,
+      kuberNewEnrolledDebtCents: kuberNewDebtCents,
+      monthEnrolledDebtCents: totalDebtCents + kuberDebtCents + kuberNewDebtCents,
       leadsAssigned,
-      estimatedBonus: (rmsBonus?.total ?? 0) + (kuberBonus?.total ?? 0) + competitionBonusCents / 100,
+      estimatedBonus: (rmsBonus?.total ?? 0) + (kuberBonus?.total ?? 0) + (kuberNewBonus?.total ?? 0) + competitionBonusCents / 100,
       competitionBonusCents,
       bonusEligible: primary.eligible,
       monthlyMet: primary.monthlyMet,
       todayActivityMet: primary.todayActivityMet,
       rmsBonus,
       kuberBonus,
+      kuberNewBonus,
     };
   }));
 

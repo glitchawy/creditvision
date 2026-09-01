@@ -14,7 +14,7 @@ const TARGET_CALLS   = 100;
 const SESSION_KEY    = "counter-session-v1";
 
 /* ─── Types ─────────────────────────────────────────────────── */
-type Plan = "RMS" | "Kuber" | "Both" | "QA";
+type Plan = "RMS" | "Kuber" | "Kuber New" | "Both" | "QA";
 interface Session { id: string; username: string; plan: Plan; token?: string; }
 interface TalkEntry { id: string; seconds: number; loggedAt: string; }
 interface TodayStats { callCount: number; talkSeconds: number; }
@@ -32,6 +32,11 @@ interface KuberBonus {
   volumeBonus: number; acceleratorBonus: number; pushBonus: number;
   total: number; eligible: boolean; monthlyMet: boolean;
 }
+interface KuberNewBonus {
+  enrollmentBonus: number; productionBonus: number;
+  total: number; eligible: boolean; monthlyMet: boolean; todayActivityMet: boolean;
+  qualifiedFundedEnrollments: number; enrolledDebtCents: number;
+}
 interface EnrollmentSummary {
   enrollments: Enrollment[];
   totalDebtCents: number;
@@ -43,7 +48,8 @@ interface EnrollmentSummary {
   plan: Plan;
   rmsBonus: RmsBonus | null;
   kuberBonus: KuberBonus | null;
-  bonus: RmsBonus | KuberBonus;
+  kuberNewBonus: KuberNewBonus | null;
+  bonus: RmsBonus | KuberBonus | KuberNewBonus;
 }
 
 interface CompetitionAward {
@@ -315,13 +321,13 @@ function BonusPlanSection({ label, color, eligible, monthlyMet, rows, total, egp
 function BonusCard({ summary, competitionBonusCents = 0, egpRate = null, egpUpdated = "" }: {
   summary: EnrollmentSummary; competitionBonusCents?: number; egpRate?: number | null; egpUpdated?: string;
 }) {
-  const { dealCount, rmsDealCount, kuberDealCount, totalDebtCents, final5DayCount, leadsAssigned, plan, rmsBonus, kuberBonus } = summary;
+  const { dealCount, rmsDealCount, kuberDealCount, totalDebtCents, final5DayCount, leadsAssigned, plan, rmsBonus, kuberBonus, kuberNewBonus } = summary;
   const rmsCount   = plan === "Both" ? rmsDealCount   : dealCount;
   const kuberCount = plan === "Both" ? kuberDealCount : dealCount;
-  const baseBonusTotal = (rmsBonus?.total ?? 0) + (kuberBonus?.total ?? 0);
+  const baseBonusTotal = (rmsBonus?.total ?? 0) + (kuberBonus?.total ?? 0) + (kuberNewBonus?.total ?? 0);
   const competitionBonus = competitionBonusCents / 100;
   const grandTotal = baseBonusTotal + competitionBonus;
-  const anyEligible = rmsBonus?.eligible || kuberBonus?.eligible;
+  const anyEligible = rmsBonus?.eligible || kuberBonus?.eligible || kuberNewBonus?.eligible;
 
   const rmsRows = rmsBonus ? [
     { label: `Per-deal ($35 × ${rmsCount})`, amount: rmsBonus.perDealBonus },
@@ -335,6 +341,11 @@ function BonusCard({ summary, competitionBonusCents = 0, egpRate = null, egpUpda
     { label: `Volume bonus (${kuberCount} enrollments)`, amount: kuberBonus.volumeBonus },
     { label: `Accelerator (${kuberBonus.conversionRate}% rate)`, amount: kuberBonus.acceleratorBonus },
     { label: `Final 5-day push (${final5DayCount} enrollments)`, amount: kuberBonus.pushBonus },
+  ].filter((r) => r.amount > 0) : [];
+
+  const kuberNewRows = kuberNewBonus ? [
+    { label: `Qualified funded enrollments ($25 × ${dealCount})`, amount: kuberNewBonus.enrollmentBonus },
+    { label: `Monthly production milestone (${fmtMoney(totalDebtCents)} debt)`, amount: kuberNewBonus.productionBonus },
   ].filter((r) => r.amount > 0) : [];
 
   return (
@@ -397,6 +408,23 @@ function BonusCard({ summary, competitionBonusCents = 0, egpRate = null, egpUpda
         </BonusPlanSection>
       )}
 
+      {/* Kuber New section */}
+      {kuberNewBonus && (
+        <BonusPlanSection
+          label="Kuber New Plan" color="bg-emerald-500/15 text-emerald-300"
+          eligible={kuberNewBonus.eligible} monthlyMet={kuberNewBonus.monthlyMet}
+          rows={kuberNewRows} total={kuberNewBonus.total} egpRate={egpRate}
+        >
+          <span className={`flex items-center gap-1 font-semibold ${dealCount > 0 ? "text-green-400" : "text-white/40"}`}>
+            {dealCount > 0 ? <CheckCircle className="w-3 h-3" /> : <AlertCircle className="w-3 h-3" />}
+            {dealCount} qualified funded enrollment{dealCount !== 1 ? "s" : ""}
+          </span>
+          <span className="text-white/35 text-[10px] w-full">
+            Subject to first-draft, retention, quality, and compliance verification.
+          </span>
+        </BonusPlanSection>
+      )}
+
       {/* Competition prizes line */}
       {competitionBonus > 0 && (
         <div className="flex flex-col gap-1.5 bg-yellow-500/5 border border-yellow-500/15 rounded-xl px-4 py-3">
@@ -423,7 +451,7 @@ function BonusCard({ summary, competitionBonusCents = 0, egpRate = null, egpUpda
         </div>
       )}
 
-      {plan !== "Both" && (rmsRows.length > 0 || kuberRows.length > 0 || competitionBonus > 0) && (
+      {plan !== "Both" && (rmsRows.length > 0 || kuberRows.length > 0 || kuberNewRows.length > 0 || competitionBonus > 0) && (
         <div className="border-t border-white/8 pt-2 flex items-center justify-between">
           <span className="font-bold text-white">Total Estimated Bonus</span>
           <div className="flex flex-col items-end gap-0.5">
@@ -435,7 +463,7 @@ function BonusCard({ summary, competitionBonusCents = 0, egpRate = null, egpUpda
         </div>
       )}
 
-      {rmsRows.length === 0 && kuberRows.length === 0 && competitionBonus === 0 && (
+      {rmsRows.length === 0 && kuberRows.length === 0 && kuberNewRows.length === 0 && competitionBonus === 0 && (
         <div className="text-white/25 text-sm">Log enrollments below to see your bonus breakdown.</div>
       )}
 
@@ -464,7 +492,10 @@ function TierGroup({ title, color, children }: { title: string; color: string; c
 
 function BonusStructureCard({ plan }: { plan: Plan }) {
   const [open, setOpen] = useState(false);
-  const planColor = plan === "Kuber" ? "bg-violet-500/15 text-violet-300" : plan === "Both" ? "bg-amber-500/15 text-amber-300" : "bg-sky-500/15 text-sky-300";
+  const planColor = plan === "Kuber" ? "bg-violet-500/15 text-violet-300"
+    : plan === "Kuber New" ? "bg-emerald-500/15 text-emerald-300"
+    : plan === "Both" ? "bg-amber-500/15 text-amber-300"
+    : "bg-sky-500/15 text-sky-300";
 
   return (
     <section className="bg-[#0d1b30] border border-white/8 rounded-2xl overflow-hidden">
@@ -566,6 +597,40 @@ function BonusStructureCard({ plan }: { plan: Plan }) {
             </div>
           )}
 
+          {/* ── Kuber New ── */}
+          {plan === "Kuber New" && (
+            <div className="flex flex-col gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="bg-[#0a1628] border border-white/5 rounded-xl p-3 flex flex-col gap-0.5">
+                  <TierGroup title="Qualified Funded Enrollments" color="text-emerald-400/60">
+                    <TierRow left="Every qualified funded enrollment" right="$25 / enrollment" highlight />
+                    <TierRow left="Maximum" right="No cap" />
+                  </TierGroup>
+                </div>
+                <div className="bg-[#0a1628] border border-white/5 rounded-xl p-3 flex flex-col gap-0.5">
+                  <TierGroup title="Monthly Production Bonus" color="text-emerald-400/60">
+                    <TierRow left="$50,000 debt" right="$25" />
+                    <TierRow left="$75,000 debt" right="$50" />
+                    <TierRow left="$100,000 debt" right="$75" />
+                    <TierRow left="$125,000 debt" right="$100" />
+                    <TierRow left="$150,000 debt" right="$150" />
+                    <TierRow left="$175,000 debt" right="$200" />
+                    <TierRow left="Every additional $25,000" right="+$50" highlight />
+                  </TierGroup>
+                </div>
+                <div className="bg-[#0a1628] border border-white/5 rounded-xl p-3 sm:col-span-2 flex flex-col gap-0.5">
+                  <TierGroup title="Monthly Sales Champion Awards" color="text-yellow-400/60">
+                    <TierRow left="Highest qualified enrolled debt" right="$250" />
+                    <TierRow left="Most qualified funded enrollments" right="$250" highlight />
+                  </TierGroup>
+                </div>
+              </div>
+              <div className="bg-white/3 border border-white/5 rounded-xl px-4 py-2.5 text-xs text-white/35">
+                Bonuses are paid after the 15th of the following month, after first-draft, retention, quality, and compliance verification.
+              </div>
+            </div>
+          )}
+
         </div>
       )}
     </section>
@@ -576,6 +641,7 @@ function BonusStructureCard({ plan }: { plan: Plan }) {
 const PLAN_OPTIONS: { value: Plan; label: string; desc: string; color: string }[] = [
   { value: "RMS",   label: "RMS",   desc: "Deal-based + enrolled debt bonuses",     color: "border-sky-500/60 bg-sky-500/10 text-sky-300" },
   { value: "Kuber", label: "Kuber", desc: "Conversion rate + volume bonuses",        color: "border-violet-500/60 bg-violet-500/10 text-violet-300" },
+  { value: "Kuber New", label: "Kuber New", desc: "$25 funded enrollment + debt milestones", color: "border-emerald-500/60 bg-emerald-500/10 text-emerald-300" },
   { value: "Both",  label: "Both",  desc: "Enrolled in both incentive plans",        color: "border-amber-500/60 bg-amber-500/10 text-amber-300" },
 ];
 
@@ -712,6 +778,8 @@ function GoalPanel({ today, enrollSummary, session }: { today: TodayStats; enrol
     { done: dealMin,  label: "2 deals minimum",         detail: `${2 - rmsCount} more deal${2 - rmsCount !== 1 ? "s" : ""} needed`, urgent: false },
   ] : plan === "Kuber" ? [
     { done: kuberCount > 0, label: "At least 1 enrollment", detail: "Log enrollments below", urgent: false },
+  ] : plan === "Kuber New" ? [
+    { done: dealCount > 0, label: "Qualified funded enrollment", detail: "Log enrollments below", urgent: false },
   ] : [
     { done: debtDone, label: `$25k debt · RMS (${rmsCount} deals)`, detail: `${fmtMoney(2_500_000 - totalDebt)} more needed`, urgent: false },
     { done: dealMin,  label: "2 RMS deals minimum",                  detail: `${2 - rmsCount} more needed`, urgent: false },
@@ -732,6 +800,11 @@ function GoalPanel({ today, enrollSummary, session }: { today: TodayStats; enrol
 
   const nextDebtMilestone = (Math.floor(totalDebt / 2_500_000) + 1) * 2_500_000;
   const debtIntoSlot = totalDebt % 2_500_000;
+  const nextKuberNewDebtMilestone = totalDebt < 5_000_000
+    ? 5_000_000
+    : (Math.floor(totalDebt / 2_500_000) + 1) * 2_500_000;
+  const kuberNewDebtProgressStart = totalDebt < 5_000_000 ? 0 : Math.floor(totalDebt / 2_500_000) * 2_500_000;
+  const kuberNewDebtSlotSize = totalDebt < 5_000_000 ? 5_000_000 : 2_500_000;
 
   return (
     <div className="bg-[#0d1b30] border border-white/8 rounded-2xl p-5 flex flex-col gap-5">
@@ -870,8 +943,25 @@ function GoalPanel({ today, enrollSummary, session }: { today: TodayStats; enrol
           </div>
           )}
 
+          {/* Kuber New: Enrolled debt milestones */}
+          {plan === "Kuber New" && (
+          <div className="bg-[#0a1628] border border-white/5 rounded-xl px-4 py-3">
+            <div className="flex items-center justify-between mb-1.5">
+              <span className="text-white/55 text-xs font-semibold">Kuber New production milestone</span>
+              <span className="text-emerald-400 text-xs font-bold">{fmtMoney(totalDebt)}</span>
+            </div>
+            <div className="h-1.5 bg-white/6 rounded-full overflow-hidden mb-1.5">
+              <div className="h-full bg-emerald-500 rounded-full transition-all duration-500"
+                style={{ width: `${Math.min(100, ((totalDebt - kuberNewDebtProgressStart) / kuberNewDebtSlotSize) * 100)}%` }} />
+            </div>
+            <div className="text-white/30 text-xs">
+              {fmtMoney(Math.max(0, nextKuberNewDebtMilestone - totalDebt))} more to reach the next production milestone
+            </div>
+          </div>
+          )}
+
           {/* Final 5-day push — thresholds differ by plan */}
-          {(() => {
+          {plan !== "Kuber New" && (() => {
             const thresh100 = plan === "Kuber" ? 3 : 2;
             const thresh200 = plan === "Kuber" ? 5 : 3;
             const earned200 = f5 >= thresh200;
@@ -1682,6 +1772,7 @@ function CounterApp({ session, onLogout, onSessionUpdate }: { session: Session; 
               <span className="text-xs bg-white/8 px-2 py-0.5 rounded-full">@{session.username}</span>
               <span className={`text-[10px] font-extrabold uppercase tracking-widest px-2 py-0.5 rounded-full ${
                 session.plan === "Kuber" ? "bg-violet-500/15 text-violet-300"
+                : session.plan === "Kuber New" ? "bg-emerald-500/15 text-emerald-300"
                 : session.plan === "Both" ? "bg-amber-500/15 text-amber-300"
                 : "bg-sky-500/15 text-sky-300"}`}>
                 {session.plan}

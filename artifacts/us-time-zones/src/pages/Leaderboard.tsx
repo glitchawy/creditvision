@@ -9,7 +9,7 @@ const TARGET_CALLS   = 100;
 const TARGET_SECONDS = 9000;
 const SESSION_KEY    = "counter-session-v1";
 
-type PlanTab = "All" | "RMS" | "Kuber";
+type PlanTab = "All" | "RMS" | "Kuber" | "Kuber New";
 
 interface BonusResult {
   total: number;
@@ -22,7 +22,7 @@ interface LeaderboardEntry {
   rank: number;
   userId: string;
   username: string;
-  plan: "RMS" | "Kuber" | "Both";
+  plan: "RMS" | "Kuber" | "Kuber New" | "Both";
   todayCallCount: number;
   todayTalkSeconds: number;
   monthDealCount: number;
@@ -30,6 +30,7 @@ interface LeaderboardEntry {
   kuberDealCount: number;
   rmsEnrolledDebtCents: number;
   kuberEnrolledDebtCents: number;
+  kuberNewEnrolledDebtCents: number;
   monthEnrolledDebtCents: number;
   leadsAssigned: number;
   estimatedBonus: number;
@@ -38,13 +39,14 @@ interface LeaderboardEntry {
   todayActivityMet: boolean;
   rmsBonus: BonusResult | null;
   kuberBonus: BonusResult | null;
+  kuberNewBonus: BonusResult | null;
   [key: string]: unknown;
 }
 
 interface ViewEntry {
   userId: string;
   username: string;
-  plan: "RMS" | "Kuber" | "Both";
+  plan: "RMS" | "Kuber" | "Kuber New" | "Both";
   todayCallCount: number;
   todayTalkSeconds: number;
   displayDealCount: number;
@@ -83,6 +85,7 @@ const MEDAL: Record<number, { ring: string; medal: string; name: string }> = {
 const PLAN_BADGE: Record<string, string> = {
   RMS:  "bg-sky-500/15 text-sky-300",
   Kuber: "bg-violet-500/15 text-violet-300",
+  "Kuber New": "bg-emerald-500/15 text-emerald-300",
   Both: "bg-amber-500/15 text-amber-300",
 };
 
@@ -130,6 +133,20 @@ function toViewEntry(e: LeaderboardEntry, tab: PlanTab): ViewEntry {
       displayDealCount: e.kuberDealCount,
       displayDebtCents: e.kuberEnrolledDebtCents,
       displayLeads: e.leadsAssigned,
+      displayBonus: b.total,
+      displayEligible: b.eligible,
+      displayMonthlyMet: b.monthlyMet,
+      displayActivityMet: b.todayActivityMet,
+    };
+  }
+  if (tab === "Kuber New") {
+    const b = e.kuberNewBonus!;
+    return {
+      userId: e.userId, username: e.username, plan: e.plan,
+      todayCallCount: e.todayCallCount, todayTalkSeconds: e.todayTalkSeconds,
+      displayDealCount: e.monthDealCount,
+      displayDebtCents: e.kuberNewEnrolledDebtCents,
+      displayLeads: null,
       displayBonus: b.total,
       displayEligible: b.eligible,
       displayMonthlyMet: b.monthlyMet,
@@ -201,6 +218,7 @@ export default function Leaderboard() {
   const filteredEntries = useMemo(() => {
     if (planTab === "RMS")   return entries.filter((e) => e.plan === "RMS"   || e.plan === "Both");
     if (planTab === "Kuber") return entries.filter((e) => e.plan === "Kuber" || e.plan === "Both");
+    if (planTab === "Kuber New") return entries.filter((e) => e.plan === "Kuber New");
     return entries;
   }, [entries, planTab]);
 
@@ -224,6 +242,7 @@ export default function Leaderboard() {
     { id: "All",   label: "All",   color: "text-white/50",    active: "bg-white/10 text-white border-white/20"          },
     { id: "RMS",   label: "RMS",   color: "text-sky-400/60",  active: "bg-sky-500/15 text-sky-300 border-sky-500/30"     },
     { id: "Kuber", label: "Kuber", color: "text-violet-400/60", active: "bg-violet-500/15 text-violet-300 border-violet-500/30" },
+    { id: "Kuber New", label: "Kuber New", color: "text-emerald-400/60", active: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30" },
   ];
 
   const showLeads = planTab === "Kuber";

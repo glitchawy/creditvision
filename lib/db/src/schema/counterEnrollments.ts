@@ -8,7 +8,7 @@ export const counterEnrollmentsTable = pgTable("counter_enrollments", {
   userId: uuid("user_id").notNull().references(() => counterUsersTable.id, { onDelete: "cascade" }),
   enrolledAmountCents: integer("enrolled_amount_cents").notNull(), // dollars * 100
   month: text("month").notNull(), // "YYYY-MM"
-  planAssigned: text("plan_assigned").notNull().default("RMS"), // "RMS" | "Kuber"
+  planAssigned: text("plan_assigned").notNull().default("RMS"), // "RMS" | "Kuber" (Kuber New enrollments use Kuber)
   enrolledAt: timestamp("enrolled_at", { withTimezone: true }).notNull().defaultNow(),
   notes: text("notes").default(""),
 });

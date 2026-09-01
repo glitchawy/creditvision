@@ -28,6 +28,7 @@ interface AgentStat {
   bonusEligible: boolean;
   rmsBonus: Record<string, number | boolean> | null;
   kuberBonus: Record<string, number | boolean> | null;
+  kuberNewBonus: Record<string, number | boolean> | null;
   goals: { dailyCallTarget: number; dailyTalkMinTarget: number; monthlyDealTarget: number };
 }
 interface Enrollment {
@@ -456,6 +457,7 @@ function Dashboard({ adminPw }: { adminPw: string }) {
                     <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
                       a.plan === "RMS" ? "bg-sky-500/15 border-sky-500/30 text-sky-300" :
                       a.plan === "Kuber" ? "bg-violet-500/15 border-violet-500/30 text-violet-300" :
+                      a.plan === "Kuber New" ? "bg-emerald-500/15 border-emerald-500/30 text-emerald-300" :
                       "bg-amber-500/15 border-amber-500/30 text-amber-300"
                     }`}>{a.plan}</span>
                   </td>
@@ -533,6 +535,7 @@ function Dashboard({ adminPw }: { adminPw: string }) {
                         <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
                           a.plan === "RMS" ? "bg-sky-500/15 border-sky-500/30 text-sky-300" :
                           a.plan === "Kuber" ? "bg-violet-500/15 border-violet-500/30 text-violet-300" :
+                          a.plan === "Kuber New" ? "bg-emerald-500/15 border-emerald-500/30 text-emerald-300" :
                           "bg-amber-500/15 border-amber-500/30 text-amber-300"
                         }`}>{a.plan}</span>
                         {a.bonusEligible && <span className="text-[10px] text-emerald-400 border border-emerald-500/20 bg-emerald-500/8 rounded-full px-2 py-0.5">Eligible</span>}
@@ -802,11 +805,12 @@ function Dashboard({ adminPw }: { adminPw: string }) {
 /* ─── User Management ────────────────────────────────────────────── */
 interface AdminUser { id: string; username: string; plan: string; createdAt: string; }
 
-const PLANS = ["RMS", "Kuber", "Both"] as const;
+const PLANS = ["RMS", "Kuber", "Kuber New", "Both"] as const;
 type PlanType = (typeof PLANS)[number];
 
 function planColor(plan: string) {
   if (plan === "Kuber") return "bg-violet-500/15 text-violet-300 border-violet-500/25";
+  if (plan === "Kuber New") return "bg-emerald-500/15 text-emerald-300 border-emerald-500/25";
   if (plan === "Both") return "bg-amber-500/15 text-amber-300 border-amber-500/25";
   return "bg-sky-500/15 text-sky-300 border-sky-500/25";
 }
@@ -849,7 +853,7 @@ function UserModal({
           </div>
           <div className="flex flex-col gap-1.5">
             <label className="text-[11px] font-bold uppercase tracking-widest text-white/35">Plan</label>
-            <div className="flex gap-2">
+            <div className="grid grid-cols-2 gap-2">
               {PLANS.map(p => (
                 <button key={p} type="button" onClick={() => setPlan(p)}
                   className={`flex-1 py-2 rounded-xl text-xs font-bold border transition ${plan === p ? planColor(p) : "bg-white/4 border-white/8 text-white/30 hover:bg-white/8"}`}>
@@ -1516,6 +1520,7 @@ function AwardModal({
                       <span className={`ml-2 text-[10px] font-bold px-1.5 py-0.5 rounded-full border ${
                         u.plan === "RMS" ? "bg-sky-500/15 border-sky-500/30 text-sky-300" :
                         u.plan === "Kuber" ? "bg-violet-500/15 border-violet-500/30 text-violet-300" :
+                        u.plan === "Kuber New" ? "bg-emerald-500/15 border-emerald-500/30 text-emerald-300" :
                         "bg-amber-500/15 border-amber-500/30 text-amber-300"
                       }`}>{u.plan}</span>
                       {alreadyThis && <span className="ml-2 text-[10px] text-amber-400/80">already awarded this month</span>}

@@ -97,3 +97,35 @@ export function calcKuberBonus(
     total, eligible, monthlyMet, todayActivityMet,
   };
 }
+
+export function calcKuberNewBonus(dealCount: number, totalDebtCents: number) {
+  const totalDebt = totalDebtCents / 100;
+  const enrollmentBonus = dealCount * 25;
+
+  let productionBonus = 0;
+  if (totalDebt >= 175_000) {
+    productionBonus = 200 + Math.floor((totalDebt - 175_000) / 25_000) * 50;
+  } else if (totalDebt >= 150_000) {
+    productionBonus = 150;
+  } else if (totalDebt >= 125_000) {
+    productionBonus = 100;
+  } else if (totalDebt >= 100_000) {
+    productionBonus = 75;
+  } else if (totalDebt >= 75_000) {
+    productionBonus = 50;
+  } else if (totalDebt >= 50_000) {
+    productionBonus = 25;
+  }
+
+  const monthlyMet = dealCount > 0;
+  return {
+    enrollmentBonus,
+    productionBonus,
+    total: enrollmentBonus + productionBonus,
+    eligible: monthlyMet,
+    monthlyMet,
+    todayActivityMet: true,
+    qualifiedFundedEnrollments: dealCount,
+    enrolledDebtCents: totalDebtCents,
+  };
+}

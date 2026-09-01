@@ -1,1 +1,2 @@
 - [Express TS early returns](express-ts-early-returns.md) — `return res.status(X).json(...)` causes TS7030 in Express 5; use `{ res.status(X).json(...); return; }` instead.
+- [Kuber New qualification](kuber-new-qualification.md) — logged enrollments drive estimates; champion awards stay in the competition system until qualification data exists.
