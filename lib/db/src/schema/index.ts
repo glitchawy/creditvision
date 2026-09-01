@@ -1,4 +1,5 @@
 export * from "./queues";
+export * from "./queueCalls";
 export * from "./counterUsers";
 export * from "./counterEnrollments";
 export * from "./counterMonthlyLeads";

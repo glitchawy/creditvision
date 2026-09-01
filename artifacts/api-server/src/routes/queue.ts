@@ -1,6 +1,6 @@
 import { Router } from "express";
-import { eq, asc, max } from "drizzle-orm";
-import { db, queuesTable, queueAgentsTable } from "@workspace/db";
+import { eq, asc, desc, max } from "drizzle-orm";
+import { db, queuesTable, queueAgentsTable, queueCallsTable } from "@workspace/db";
 import { requireAgentAuth } from "../lib/require-agent-auth.js";
 
 const router = Router();
@@ -10,16 +10,23 @@ router.get("/queues", requireAgentAuth, async (_req, res) => {
   const queues = await db.select().from(queuesTable).orderBy(asc(queuesTable.createdAt));
   const result = await Promise.all(
     queues.map(async (q) => {
-      const agents = await db
-        .select()
-        .from(queueAgentsTable)
-        .where(eq(queueAgentsTable.queueId, q.id))
-        .orderBy(asc(queueAgentsTable.position));
+      const [agents, calls] = await Promise.all([
+        db
+          .select()
+          .from(queueAgentsTable)
+          .where(eq(queueAgentsTable.queueId, q.id))
+          .orderBy(asc(queueAgentsTable.position)),
+        db
+          .select({ id: queueCallsTable.id })
+          .from(queueCallsTable)
+          .where(eq(queueCallsTable.queueId, q.id)),
+      ]);
       return {
         id: q.id,
         name: q.name,
         createdAt: q.createdAt,
         agentCount: agents.length,
+        historyCount: calls.length,
         currentAgent: agents[0]?.name ?? null,
       };
     }),
@@ -53,7 +60,12 @@ router.get("/queues/:id", requireAgentAuth, async (req, res) => {
     .from(queueAgentsTable)
     .where(eq(queueAgentsTable.queueId, q.id))
     .orderBy(asc(queueAgentsTable.position));
-  res.json({ id: q.id, name: q.name, agents, history: [] });
+  const history = await db
+    .select()
+    .from(queueCallsTable)
+    .where(eq(queueCallsTable.queueId, q.id))
+    .orderBy(desc(queueCallsTable.takenAt));
+  res.json({ id: q.id, name: q.name, agents, history });
 });
 
 /* ─── Add an agent ───────────────────────────────────────────── */
@@ -99,29 +111,62 @@ router.delete("/queues/:id/agents/:agentId", requireAgentAuth, async (req, res) 
   res.status(204).end();
 });
 
-/* ─── Acknowledge — rotate current agent to back ─────────────── */
+/* ─── Acknowledge — any agent can take the call ──────────────── */
 router.post("/queues/:id/acknowledge", requireAgentAuth, async (req, res) => {
   const queueId = req.params["id"] as string;
-  const agents = await db
-    .select()
-    .from(queueAgentsTable)
-    .where(eq(queueAgentsTable.queueId, queueId))
-    .orderBy(asc(queueAgentsTable.position));
-  if (!agents.length) { res.status(400).json({ error: "No agents in queue" }); return; }
+  const { agentId } = req.body as { agentId?: string };
+  if (!agentId) { res.status(400).json({ error: "agentId is required" }); return; }
 
-  const [current, ...rest] = agents;
-  const newOrder = [...rest, current];
-  await Promise.all(
-    newOrder.map((a, i) =>
-      db.update(queueAgentsTable).set({ position: i }).where(eq(queueAgentsTable.id, a.id)),
-    ),
-  );
-  const updated = await db
-    .select()
-    .from(queueAgentsTable)
-    .where(eq(queueAgentsTable.queueId, queueId))
-    .orderBy(asc(queueAgentsTable.position));
-  res.json({ agents: updated });
+  const result = await db.transaction(async (tx) => {
+    const agents = await tx
+      .select()
+      .from(queueAgentsTable)
+      .where(eq(queueAgentsTable.queueId, queueId))
+      .orderBy(asc(queueAgentsTable.position));
+    if (!agents.length) throw new Error("NO_AGENTS");
+
+    const acknowledgedIndex = agents.findIndex((agent) => agent.id === agentId);
+    if (acknowledgedIndex === -1) throw new Error("AGENT_NOT_IN_QUEUE");
+
+    const acknowledged = agents[acknowledgedIndex];
+    const newOrder = [
+      ...agents.slice(0, acknowledgedIndex),
+      ...agents.slice(acknowledgedIndex + 1),
+      acknowledged,
+    ];
+
+    for (const [position, agent] of newOrder.entries()) {
+      await tx
+        .update(queueAgentsTable)
+        .set({ position })
+        .where(eq(queueAgentsTable.id, agent.id));
+    }
+
+    await tx.insert(queueCallsTable).values({
+      queueId,
+      agentId: acknowledged.id,
+      agentName: acknowledged.name,
+    });
+
+    const updated = await tx
+      .select()
+      .from(queueAgentsTable)
+      .where(eq(queueAgentsTable.queueId, queueId))
+      .orderBy(asc(queueAgentsTable.position));
+    return { agents: updated, acknowledgedAgent: acknowledged.name };
+  }).catch((error: unknown) => {
+    if (error instanceof Error && error.message === "NO_AGENTS") {
+      res.status(400).json({ error: "No agents in queue" });
+      return null;
+    }
+    if (error instanceof Error && error.message === "AGENT_NOT_IN_QUEUE") {
+      res.status(404).json({ error: "Agent is not in this queue" });
+      return null;
+    }
+    throw error;
+  });
+  if (!result) return;
+  res.json(result);
 });
 
 export default router;

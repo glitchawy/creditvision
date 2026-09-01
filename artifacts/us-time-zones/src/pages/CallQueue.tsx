@@ -86,11 +86,16 @@ async function removeAgent(queueId: string, agentId: string): Promise<void> {
   await fetch(`/api/queues/${queueId}/agents/${agentId}`, { method: "DELETE", headers: queueAuthHeader() });
 }
 
-async function acknowledge(queueId: string): Promise<void> {
-  await fetch(`/api/queues/${queueId}/acknowledge`, {
+async function acknowledge(queueId: string, agentId: string): Promise<void> {
+  const r = await fetch(`/api/queues/${queueId}/acknowledge`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...queueAuthHeader() },
+    body: JSON.stringify({ agentId }),
   });
+  if (!r.ok) {
+    const data = await r.json().catch(() => ({})) as { error?: string };
+    throw new Error(data.error ?? "Failed to acknowledge call");
+  }
 }
 
 /* ─── Helpers ────────────────────────────────────────────────── */
@@ -131,7 +136,7 @@ function QueuePanel({ queueId }: { queueId: string }) {
   });
 
   const ackMutation = useMutation({
-    mutationFn: () => acknowledge(queueId),
+    mutationFn: (agentId: string) => acknowledge(queueId, agentId),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["queue", queueId] });
       qc.invalidateQueries({ queryKey: ["queues"] });
@@ -160,7 +165,7 @@ function QueuePanel({ queueId }: { queueId: string }) {
       {/* Current agent */}
       <section>
         <div className="text-xs font-bold text-white/40 uppercase tracking-widest mb-3">
-          Current — Take This Call
+          Current — First in Rotation
         </div>
         {!current ? (
           <div className="bg-[#0f1f38] border border-white/10 rounded-2xl p-8 text-center">
@@ -178,12 +183,12 @@ function QueuePanel({ queueId }: { queueId: string }) {
                 <div className="text-2xl font-extrabold text-white tracking-tight">{current.name}</div>
                 <div className="text-green-400 text-sm font-semibold mt-0.5 flex items-center gap-1.5">
                   <span className="inline-block w-2 h-2 rounded-full bg-green-400 animate-pulse" />
-                  Your turn to take the call
+                  First priority — anyone can take the call
                 </div>
               </div>
             </div>
             <button
-              onClick={() => ackMutation.mutate()}
+              onClick={() => ackMutation.mutate(current.id)}
               disabled={ackMutation.isPending}
               className="bg-green-500 hover:bg-green-400 active:bg-green-600 disabled:opacity-50 text-white font-bold px-6 py-3.5 rounded-xl transition shadow-lg shadow-green-900/40 flex items-center gap-2 whitespace-nowrap"
             >
@@ -198,7 +203,7 @@ function QueuePanel({ queueId }: { queueId: string }) {
       {upNext.length > 0 && (
         <section>
           <div className="text-xs font-bold text-white/40 uppercase tracking-widest mb-3">
-            Up Next — In Order
+            Up Next — In Order · Anyone Can Take
           </div>
           <div className="flex flex-col gap-2">
             {upNext.map((agent, i) => (
@@ -210,13 +215,23 @@ function QueuePanel({ queueId }: { queueId: string }) {
                   </div>
                   <span className="text-white/80 font-semibold">{agent.name}</span>
                 </div>
-                <button
-                  onClick={() => removeMutation.mutate(agent.id)}
-                  className="text-white/20 hover:text-red-400 transition p-1 rounded-lg"
-                  title="Remove from queue"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => ackMutation.mutate(agent.id)}
+                    disabled={ackMutation.isPending}
+                    className="bg-sky-600/80 hover:bg-sky-500 disabled:opacity-50 text-white text-xs font-bold px-3 py-2 rounded-lg transition flex items-center gap-1.5 whitespace-nowrap"
+                  >
+                    <Phone className="w-3.5 h-3.5" />
+                    Take call
+                  </button>
+                  <button
+                    onClick={() => removeMutation.mutate(agent.id)}
+                    className="text-white/20 hover:text-red-400 transition p-1 rounded-lg"
+                    title="Remove from queue"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
             ))}
           </div>
@@ -248,7 +263,7 @@ function QueuePanel({ queueId }: { queueId: string }) {
         {agents.length > 0 && (
           <p className="text-white/25 text-xs mt-2 flex items-center gap-1">
             <ArrowRight className="w-3 h-3" />
-            After each call the agent moves to the back — rotation continues automatically.
+            Anyone can take a call. The person who acknowledges it moves to the back; the first position stays unchanged when someone else takes it.
           </p>
         )}
       </section>
