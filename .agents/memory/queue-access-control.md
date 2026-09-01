@@ -7,4 +7,4 @@ Regular signed-in agents have read-only access to queue turns and call history. 
 
 **Why:** Queue rotation changes and acknowledgments affect every agent, so a normal agent should be able to monitor the queue without changing shared state.
 
-**How to apply:** Keep the UI controls hidden for regular agents and enforce the same boundary in the API using the existing verified admin password header/session. Do not rely on UI hiding alone.
+**How to apply:** Keep the UI controls hidden for regular agents, offer an inline admin-password unlock in Queue Stacks, and enforce the same boundary in the API using the existing verified admin password header/session. Do not rely on UI hiding alone.

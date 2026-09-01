@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Phone, UserPlus, Trash2, History, ChevronDown, ChevronUp,
-  ArrowRight, Plus, Layers, X, Pencil,
+  ArrowRight, Plus, Layers, X, Pencil, Lock, ShieldCheck,
 } from "lucide-react";
 
 /* ─── Types ─────────────────────────────────────────────────── */
@@ -55,6 +55,15 @@ function queueAdminHeader(): Record<string, string> {
 
 function hasQueueAdminAccess(): boolean {
   try { return Boolean(sessionStorage.getItem("admin-pw")); } catch { return false; }
+}
+
+async function verifyQueueAdminPassword(password: string): Promise<string | null> {
+  const r = await fetch("/api/counter/admin/verify", {
+    headers: { "x-admin-secret": password },
+  });
+  if (r.ok) return null;
+  if (r.status === 429) return "Too many attempts — please wait a few minutes and try again.";
+  return "Incorrect admin password.";
 }
 
 function clearQueueSession() {
@@ -355,7 +364,10 @@ function QueuePanel({ queueId, isAdmin }: { queueId: string; isAdmin: boolean })
 /* ─── Main page ──────────────────────────────────────────────── */
 export default function CallQueue() {
   const qc = useQueryClient();
-  const isAdmin = hasQueueAdminAccess();
+  const [isAdmin, setIsAdmin] = useState(hasQueueAdminAccess);
+  const [adminPassword, setAdminPassword] = useState("");
+  const [unlockError, setUnlockError] = useState("");
+  const [unlocking, setUnlocking] = useState(false);
 
   const { data: queues = [], isError } = useQuery({
     queryKey: ["queues"],
@@ -397,6 +409,27 @@ export default function CallQueue() {
     if (selectedId === id) setSelectedId(queues.find((q) => q.id !== id)?.id ?? null);
   }
 
+  async function handleUnlock(e: React.FormEvent) {
+    e.preventDefault();
+    if (!adminPassword.trim() || unlocking) return;
+    setUnlocking(true);
+    setUnlockError("");
+    try {
+      const error = await verifyQueueAdminPassword(adminPassword);
+      if (error) {
+        setUnlockError(error);
+        return;
+      }
+      sessionStorage.setItem("admin-pw", adminPassword);
+      setAdminPassword("");
+      setIsAdmin(true);
+    } catch {
+      setUnlockError("Could not connect to the server.");
+    } finally {
+      setUnlocking(false);
+    }
+  }
+
   return (
     <div className="min-h-screen bg-[#070e1a] text-white px-4 pb-12 pt-6">
       <div className="max-w-6xl mx-auto flex flex-col gap-6">
@@ -405,6 +438,41 @@ export default function CallQueue() {
           <div className="bg-red-900/30 border border-red-500/30 text-red-400 text-sm rounded-xl px-4 py-3">
             Cannot connect to the queue server. Make sure the API server is running.
           </div>
+        )}
+
+        {!isAdmin && (
+          <section className="bg-[#0a1628] border border-amber-500/20 rounded-2xl p-4">
+            <div className="flex items-start gap-3">
+              <div className="w-9 h-9 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center shrink-0">
+                <Lock className="w-4 h-4 text-amber-400" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-bold text-white/80">Admin acknowledgment controls are locked</div>
+                <div className="text-xs text-white/35 mt-1">
+                  Enter the admin password to reveal the options for acknowledging calls. Everyone else can continue viewing the live queue.
+                </div>
+                <form onSubmit={handleUnlock} className="flex flex-col sm:flex-row gap-2 mt-3">
+                  <input
+                    type="password"
+                    value={adminPassword}
+                    onChange={(e) => setAdminPassword(e.target.value)}
+                    placeholder="Admin password"
+                    autoComplete="current-password"
+                    className="flex-1 bg-[#070e1a] border border-white/10 rounded-xl px-3 py-2.5 text-sm text-white placeholder-white/20 focus:outline-none focus:border-amber-500/50"
+                  />
+                  <button
+                    type="submit"
+                    disabled={unlocking || !adminPassword.trim()}
+                    className="bg-amber-600 hover:bg-amber-500 disabled:opacity-40 text-white font-bold px-4 py-2.5 rounded-xl transition text-sm flex items-center justify-center gap-2 whitespace-nowrap"
+                  >
+                    <ShieldCheck className="w-4 h-4" />
+                    {unlocking ? "Verifying…" : "Unlock Acknowledge"}
+                  </button>
+                </form>
+                {unlockError && <div className="text-rose-400 text-xs mt-2">{unlockError}</div>}
+              </div>
+            </div>
+          </section>
         )}
 
         <div className="grid grid-cols-1 lg:grid-cols-[250px_minmax(0,1fr)] gap-6 items-start">
