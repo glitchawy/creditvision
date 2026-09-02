@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Phone, UserPlus, Trash2, History, ChevronDown, ChevronUp,
-  ArrowRight, Plus, Layers, X, Pencil, Lock, ShieldCheck,
+  ArrowRight, Plus, Layers, X, Pencil, Lock, ShieldCheck, GripVertical,
 } from "lucide-react";
 
 /* ─── Types ─────────────────────────────────────────────────── */
@@ -139,6 +139,18 @@ async function acknowledge(queueId: string, agentId: string): Promise<void> {
   }
 }
 
+async function reorderAgents(queueId: string, agentIds: string[]): Promise<void> {
+  const r = await queueRequest(`/queues/${queueId}/reorder`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ agentIds }),
+  });
+  if (!r.ok) {
+    const data = await r.json().catch(() => ({})) as { error?: string };
+    throw new Error(data.error ?? "Failed to reorder queue");
+  }
+}
+
 /* ─── Helpers ────────────────────────────────────────────────── */
 function formatTime(iso: string) {
   return new Date(iso).toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
@@ -184,8 +196,18 @@ function QueuePanel({ queueId, isAdmin }: { queueId: string; isAdmin: boolean })
     },
   });
 
+  const reorderMutation = useMutation({
+    mutationFn: (agentIds: string[]) => reorderAgents(queueId, agentIds),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["queue", queueId] });
+      qc.invalidateQueries({ queryKey: ["queues"] });
+    },
+  });
+
   const [newName, setNewName] = useState("");
   const [showHistory, setShowHistory] = useState(false);
+  const [draggedAgentId, setDraggedAgentId] = useState<string | null>(null);
+  const [dragOverAgentId, setDragOverAgentId] = useState<string | null>(null);
 
   if (isLoading) return <div className="py-20 text-center text-white/30 text-sm">Loading…</div>;
   if (!data) return null;
@@ -199,6 +221,44 @@ function QueuePanel({ queueId, isAdmin }: { queueId: string; isAdmin: boolean })
     if (!newName.trim()) return;
     addMutation.mutate(newName.trim());
     setNewName("");
+  }
+
+  function handleDragStart(e: React.DragEvent<HTMLDivElement>, agentId: string) {
+    if (!isAdmin || reorderMutation.isPending) {
+      e.preventDefault();
+      return;
+    }
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", agentId);
+    setDraggedAgentId(agentId);
+  }
+
+  function handleDragOver(e: React.DragEvent<HTMLDivElement>, agentId: string) {
+    if (!isAdmin || !draggedAgentId || draggedAgentId === agentId) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    setDragOverAgentId(agentId);
+  }
+
+  function handleDrop(e: React.DragEvent<HTMLDivElement>, targetAgentId: string) {
+    e.preventDefault();
+    const sourceAgentId = draggedAgentId ?? e.dataTransfer.getData("text/plain");
+    setDragOverAgentId(null);
+    setDraggedAgentId(null);
+    if (!isAdmin || !sourceAgentId || sourceAgentId === targetAgentId || reorderMutation.isPending) return;
+
+    const reorderedIds = agents.map((agent) => agent.id);
+    const sourceIndex = reorderedIds.indexOf(sourceAgentId);
+    const targetIndex = reorderedIds.indexOf(targetAgentId);
+    if (sourceIndex === -1 || targetIndex === -1) return;
+    const [movedId] = reorderedIds.splice(sourceIndex, 1);
+    reorderedIds.splice(sourceIndex < targetIndex ? targetIndex - 1 : targetIndex, 0, movedId);
+    reorderMutation.mutate(reorderedIds);
+  }
+
+  function handleDragEnd() {
+    setDraggedAgentId(null);
+    setDragOverAgentId(null);
   }
 
   return (
@@ -215,8 +275,18 @@ function QueuePanel({ queueId, isAdmin }: { queueId: string; isAdmin: boolean })
             <div className="text-white/25 text-xs mt-1">Add agents below to start the rotation.</div>
           </div>
         ) : (
-          <div className="bg-gradient-to-br from-green-900/40 to-emerald-900/20 border-2 border-green-500/50 rounded-2xl p-6 flex items-center justify-between gap-4 shadow-lg shadow-green-900/20">
+           <div
+             draggable={isAdmin && !reorderMutation.isPending}
+             onDragStart={(e) => handleDragStart(e, current.id)}
+             onDragOver={(e) => handleDragOver(e, current.id)}
+             onDrop={(e) => handleDrop(e, current.id)}
+             onDragEnd={handleDragEnd}
+             className={`bg-gradient-to-br from-green-900/40 to-emerald-900/20 border-2 border-green-500/50 rounded-2xl p-6 flex items-center justify-between gap-4 shadow-lg shadow-green-900/20 ${
+               isAdmin ? "cursor-grab active:cursor-grabbing" : ""
+             } ${dragOverAgentId === current.id ? "ring-2 ring-sky-400 ring-offset-2 ring-offset-[#070e1a]" : ""}`}
+           >
             <div className="flex items-center gap-4">
+               {isAdmin && <GripVertical className="w-5 h-5 text-white/25 shrink-0" aria-label="Drag to reorder" />}
               <div className="w-14 h-14 rounded-full bg-green-500/20 border-2 border-green-500/50 flex items-center justify-center text-green-400 text-2xl font-bold select-none">
                 {current.name.charAt(0).toUpperCase()}
               </div>
@@ -250,8 +320,19 @@ function QueuePanel({ queueId, isAdmin }: { queueId: string; isAdmin: boolean })
           </div>
           <div className="flex flex-col gap-2">
             {upNext.map((agent, i) => (
-              <div key={agent.id} className="bg-[#0f1f38] border border-white/8 rounded-xl px-5 py-3.5 flex items-center justify-between gap-3">
+               <div
+                 key={agent.id}
+                 draggable={isAdmin && !reorderMutation.isPending}
+                 onDragStart={(e) => handleDragStart(e, agent.id)}
+                 onDragOver={(e) => handleDragOver(e, agent.id)}
+                 onDrop={(e) => handleDrop(e, agent.id)}
+                 onDragEnd={handleDragEnd}
+                 className={`bg-[#0f1f38] border border-white/8 rounded-xl px-5 py-3.5 flex items-center justify-between gap-3 ${
+                   isAdmin ? "cursor-grab active:cursor-grabbing" : ""
+                 } ${dragOverAgentId === agent.id ? "ring-2 ring-sky-400 ring-offset-2 ring-offset-[#070e1a]" : ""}`}
+               >
                 <div className="flex items-center gap-3">
+                   {isAdmin && <GripVertical className="w-4 h-4 text-white/25 shrink-0" aria-label="Drag to reorder" />}
                   <span className="text-white/30 text-sm font-bold w-5 text-center">{i + 2}</span>
                   <div className="w-8 h-8 rounded-full bg-white/8 flex items-center justify-center text-white/60 font-bold text-sm">
                     {agent.name.charAt(0).toUpperCase()}
@@ -308,10 +389,10 @@ function QueuePanel({ queueId, isAdmin }: { queueId: string; isAdmin: boolean })
           </button>
         </form>
         {agents.length > 0 && (
-          <p className="text-white/25 text-xs mt-2 flex items-center gap-1">
+             <p className="text-white/25 text-xs mt-2 flex items-center gap-1">
             <ArrowRight className="w-3 h-3" />
             {isAdmin
-              ? "Admin controls are enabled. The acknowledged agent moves to the back; the first position stays unchanged when someone else takes it."
+               ? "Drag agents to change positions. Acknowledged agents move to the back; the first position stays unchanged when someone else takes it."
               : "Read-only view. Admins manage the rotation and acknowledge calls; you can watch the current turn and history here."}
           </p>
         )}

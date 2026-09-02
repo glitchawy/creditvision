@@ -120,6 +120,47 @@ router.delete("/queues/:id/agents/:agentId", requireAgentAuth, requireQueueAdmin
   res.status(204).end();
 });
 
+/* ─── Reorder agents — admins only ───────────────────────────── */
+router.post("/queues/:id/reorder", requireAgentAuth, requireQueueAdmin, async (req, res) => {
+  const queueId = req.params["id"] as string;
+  const { agentIds } = req.body as { agentIds?: unknown };
+
+  if (
+    !Array.isArray(agentIds) ||
+    agentIds.some((agentId) => typeof agentId !== "string") ||
+    new Set(agentIds).size !== agentIds.length
+  ) {
+    res.status(400).json({ error: "agentIds must be a list of unique agent IDs" });
+    return;
+  }
+
+  const agents = await db
+    .select()
+    .from(queueAgentsTable)
+    .where(eq(queueAgentsTable.queueId, queueId));
+  const agentIdSet = new Set(agents.map((agent) => agent.id));
+  if (agents.length !== agentIds.length || agentIds.some((agentId) => !agentIdSet.has(agentId))) {
+    res.status(400).json({ error: "agentIds must contain every agent in this queue exactly once" });
+    return;
+  }
+
+  await db.transaction(async (tx) => {
+    for (const [position, agentId] of agentIds.entries()) {
+      await tx
+        .update(queueAgentsTable)
+        .set({ position })
+        .where(eq(queueAgentsTable.id, agentId));
+    }
+  });
+
+  const updated = await db
+    .select()
+    .from(queueAgentsTable)
+    .where(eq(queueAgentsTable.queueId, queueId))
+    .orderBy(asc(queueAgentsTable.position));
+  res.json({ agents: updated });
+});
+
 /* ─── Acknowledge — admins only; regular agents have read-only access ── */
 router.post("/queues/:id/acknowledge", requireAgentAuth, requireQueueAdmin, async (req, res) => {
   const queueId = req.params["id"] as string;
