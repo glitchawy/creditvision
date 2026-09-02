@@ -196,18 +196,23 @@ function QueuePanel({ queueId, isAdmin }: { queueId: string; isAdmin: boolean })
     },
   });
 
-  const reorderMutation = useMutation({
-    mutationFn: (agentIds: string[]) => reorderAgents(queueId, agentIds),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["queue", queueId] });
-      qc.invalidateQueries({ queryKey: ["queues"] });
-    },
-  });
-
   const [newName, setNewName] = useState("");
   const [showHistory, setShowHistory] = useState(false);
   const [draggedAgentId, setDraggedAgentId] = useState<string | null>(null);
   const [dragOverAgentId, setDragOverAgentId] = useState<string | null>(null);
+  const [reorderError, setReorderError] = useState("");
+
+  const reorderMutation = useMutation({
+    mutationFn: (agentIds: string[]) => reorderAgents(queueId, agentIds),
+    onSuccess: () => {
+      setReorderError("");
+      qc.invalidateQueries({ queryKey: ["queue", queueId] });
+      qc.invalidateQueries({ queryKey: ["queues"] });
+    },
+    onError: (error: Error) => {
+      setReorderError(error.message);
+    },
+  });
 
   if (isLoading) return <div className="py-20 text-center text-white/30 text-sm">Loading…</div>;
   if (!data) return null;
@@ -228,6 +233,7 @@ function QueuePanel({ queueId, isAdmin }: { queueId: string; isAdmin: boolean })
       e.preventDefault();
       return;
     }
+    setReorderError("");
     e.dataTransfer.effectAllowed = "move";
     e.dataTransfer.setData("text/plain", agentId);
     setDraggedAgentId(agentId);
@@ -263,6 +269,11 @@ function QueuePanel({ queueId, isAdmin }: { queueId: string; isAdmin: boolean })
 
   return (
     <div className="flex flex-col gap-8">
+      {reorderError && (
+        <div className="bg-red-900/30 border border-red-500/30 text-red-300 text-sm rounded-xl px-4 py-3">
+          Could not save the new queue order: {reorderError}
+        </div>
+      )}
       {/* Current agent */}
       <section>
         <div className="text-xs font-bold text-white/40 uppercase tracking-widest mb-3">
