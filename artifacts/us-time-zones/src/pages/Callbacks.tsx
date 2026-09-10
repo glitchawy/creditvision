@@ -1,11 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
+  Bell,
+  BellRing,
   CalendarClock,
   Check,
   CheckCircle2,
   Clock3,
+  Globe2,
   MapPin,
+  Pencil,
   Plus,
   RotateCcw,
   Trash2,
@@ -45,6 +49,8 @@ const TZ_IANA: Record<TzKey, string> = {
   HT: "Pacific/Honolulu",
   AZT: "America/Phoenix",
 };
+const EGYPT_TIMEZONE = "Africa/Cairo";
+const NOTIFICATION_STORAGE_PREFIX = "callback-notification:";
 
 const US_STATES: { name: string; timezone: TzKey }[] = [
   { name: "Alabama", timezone: "CT" },
@@ -155,6 +161,20 @@ function zonedLocalToIso(value: string, tz: TzKey): string {
   return new Date(candidate).toISOString();
 }
 
+function isoToZonedInput(value: string, tz: TzKey): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: TZ_IANA[tz],
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date(value));
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((item) => item.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}T${part("hour")}:${part("minute")}`;
+}
+
 function isDue(callback: Callback, now: Date): boolean {
   return callback.status === "pending" && new Date(callback.scheduledAt).getTime() <= now.getTime();
 }
@@ -182,6 +202,34 @@ function formatScheduled(callback: Callback): string {
   }).format(new Date(callback.scheduledAt));
 }
 
+function formatEgyptTime(value: string): string {
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: EGYPT_TIMEZONE,
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZoneName: "short",
+  }).format(new Date(value));
+}
+
+function reminderFor(callback: Callback, now: Date): { key: string; message: string } | null {
+  const diffMinutes = Math.ceil((new Date(callback.scheduledAt).getTime() - now.getTime()) / 60000);
+  if (diffMinutes > 60) return null;
+  if (diffMinutes > 30) return { key: "60", message: `Call ${callback.clientName} in about ${diffMinutes} minutes.` };
+  if (diffMinutes > 15) return { key: "30", message: `Call ${callback.clientName} in ${diffMinutes} minutes.` };
+  if (diffMinutes > 5) return { key: "15", message: `Call ${callback.clientName} in ${diffMinutes} minutes.` };
+  if (diffMinutes > 0) return { key: "5", message: `Call ${callback.clientName} in ${diffMinutes} minute${diffMinutes === 1 ? "" : "s"}.` };
+  if (diffMinutes === 0) return { key: "due", message: `It is time to call ${callback.clientName}.` };
+  const overdueMinutes = Math.abs(diffMinutes);
+  const overdueInterval = Math.floor(overdueMinutes / 10);
+  return {
+    key: `overdue-${overdueInterval}`,
+    message: `${callback.clientName}'s callback is ${overdueMinutes} minute${overdueMinutes === 1 ? "" : "s"} overdue.`,
+  };
+}
+
 function formatRelative(value: string, now: Date): string {
   const diffMinutes = Math.round((new Date(value).getTime() - now.getTime()) / 60000);
   const absolute = Math.abs(diffMinutes);
@@ -204,15 +252,56 @@ export default function Callbacks() {
   const [now, setNow] = useState(new Date());
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [clientName, setClientName] = useState("");
   const [state, setState] = useState("");
   const [scheduledAt, setScheduledAt] = useState("");
   const [note, setNote] = useState("");
+  const [notificationPermission, setNotificationPermission] = useState<NotificationPermission | "unsupported">(
+    typeof Notification === "undefined" ? "unsupported" : Notification.permission,
+  );
 
   const selectedTimezone = timezoneForState(state);
+  const egyptPreview = useMemo(() => {
+    if (!state || !scheduledAt) return "";
+    try {
+      return formatEgyptTime(zonedLocalToIso(scheduledAt, selectedTimezone));
+    } catch {
+      return "";
+    }
+  }, [scheduledAt, selectedTimezone, state]);
 
   function bearerHeader(): Record<string, string> {
     return session?.token ? { Authorization: `Bearer ${session.token}` } : {};
+  }
+
+  function clearForm() {
+    setClientName("");
+    setState("");
+    setScheduledAt("");
+    setNote("");
+    setEditingId(null);
+  }
+
+  function closeForm() {
+    setShowForm(false);
+    clearForm();
+  }
+
+  function openCreateForm() {
+    clearForm();
+    setShowForm(true);
+  }
+
+  function openEditForm(callback: Callback) {
+    const callbackTimezone = (callback.timezone in TZ_IANA ? callback.timezone : timezoneForState(callback.state)) as TzKey;
+    setEditingId(callback.id);
+    setClientName(callback.clientName);
+    setState(callback.state);
+    setScheduledAt(isoToZonedInput(callback.scheduledAt, callbackTimezone));
+    setNote(callback.note);
+    setShowForm(true);
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   async function loadCallbacks() {
@@ -241,14 +330,50 @@ export default function Callbacks() {
     };
   }, [session?.token]);
 
+  useEffect(() => {
+    if (notificationPermission !== "granted") return;
+    callbacks
+      .filter((callback) => callback.status === "pending")
+      .forEach((callback) => {
+        const reminder = reminderFor(callback, now);
+        if (!reminder) return;
+        const storageKey = `${NOTIFICATION_STORAGE_PREFIX}${callback.id}:${reminder.key}`;
+        if (localStorage.getItem(storageKey)) return;
+
+        const notification = new Notification("Callback reminder", {
+          body: `${reminder.message}\nEgypt time: ${formatEgyptTime(callback.scheduledAt)}`,
+          tag: `callback-${callback.id}-${reminder.key}`,
+        });
+        notification.onclick = () => {
+          window.focus();
+          notification.close();
+        };
+        localStorage.setItem(storageKey, new Date().toISOString());
+      });
+  }, [callbacks, notificationPermission, now]);
+
+  async function enableNotifications() {
+    if (typeof Notification === "undefined") {
+      setNotificationPermission("unsupported");
+      return;
+    }
+    const permission = await Notification.requestPermission();
+    setNotificationPermission(permission);
+    if (permission === "denied") {
+      setError("Browser notifications are blocked. Allow notifications for this site in your browser settings.");
+    } else if (permission === "granted") {
+      setError("");
+    }
+  }
+
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (!session?.token || !clientName.trim() || !state || !scheduledAt) return;
     setSaving(true);
     setError("");
     try {
-      const response = await fetch("/api/counter/callbacks", {
-        method: "POST",
+      const response = await fetch(editingId ? `/api/counter/callbacks/${editingId}` : "/api/counter/callbacks", {
+        method: editingId ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json", ...bearerHeader() },
         body: JSON.stringify({
           clientName: clientName.trim(),
@@ -259,16 +384,19 @@ export default function Callbacks() {
         }),
       });
       const data = await response.json().catch(() => ({})) as Callback & { error?: string };
-      if (!response.ok) throw new Error(data.error ?? "Failed to schedule callback");
-      setCallbacks((current) => [...current, data]);
-      setClientName("");
-      setState("");
-      setScheduledAt("");
-      setNote("");
-      setShowForm(false);
+      if (!response.ok) throw new Error(data.error ?? `Failed to ${editingId ? "update" : "schedule"} callback`);
+      if (editingId) {
+        setCallbacks((current) => current.map((callback) => callback.id === editingId ? data : callback));
+        Object.keys(localStorage)
+          .filter((key) => key.startsWith(`${NOTIFICATION_STORAGE_PREFIX}${editingId}:`))
+          .forEach((key) => localStorage.removeItem(key));
+      } else {
+        setCallbacks((current) => [...current, data]);
+      }
+      closeForm();
       setFilter("pending");
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : "Failed to schedule callback");
+      setError(saveError instanceof Error ? saveError.message : `Failed to ${editingId ? "update" : "schedule"} callback`);
     } finally {
       setSaving(false);
     }
@@ -339,14 +467,32 @@ export default function Callbacks() {
                 </div>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => setShowForm((current) => !current)}
-              className="flex items-center justify-center gap-2 bg-sky-600 hover:bg-sky-500 text-white px-4 py-2.5 rounded-xl text-sm font-bold transition shadow-lg shadow-sky-950/40"
-            >
-              {showForm ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
-              {showForm ? "Close" : "Schedule Callback"}
-            </button>
+            <div className="flex flex-col sm:flex-row gap-2">
+              {notificationPermission !== "granted" ? (
+                <button
+                  type="button"
+                  onClick={() => void enableNotifications()}
+                  disabled={notificationPermission === "unsupported"}
+                  className="flex items-center justify-center gap-2 bg-white/5 hover:bg-white/10 border border-white/10 disabled:opacity-40 text-white/70 px-4 py-2.5 rounded-xl text-sm font-bold transition"
+                >
+                  <Bell className="w-4 h-4" />
+                  {notificationPermission === "unsupported" ? "Notifications unavailable" : "Enable Notifications"}
+                </button>
+              ) : (
+                <div className="flex items-center justify-center gap-2 border border-emerald-500/20 bg-emerald-500/8 text-emerald-400 px-4 py-2.5 rounded-xl text-sm font-bold">
+                  <BellRing className="w-4 h-4" />
+                  Notifications On
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={() => showForm ? closeForm() : openCreateForm()}
+                className="flex items-center justify-center gap-2 bg-sky-600 hover:bg-sky-500 text-white px-4 py-2.5 rounded-xl text-sm font-bold transition shadow-lg shadow-sky-950/40"
+              >
+                {showForm ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+                {showForm ? "Close" : "Schedule Callback"}
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mt-7">
@@ -376,11 +522,20 @@ export default function Callbacks() {
           </div>
         )}
 
+        {notificationPermission === "granted" && (
+          <div className="bg-sky-500/8 border border-sky-500/20 rounded-xl px-4 py-3 text-xs text-sky-200/70 flex items-start gap-2">
+            <BellRing className="w-4 h-4 shrink-0 text-sky-400 mt-0.5" />
+            <span>Reminders are active at 60, 30, 15, and 5 minutes, at call time, and every 10 minutes while overdue. Keep the portal open in a browser tab.</span>
+          </div>
+        )}
+
         {showForm && (
           <form onSubmit={(event) => void submit(event)} className="bg-[#0d1b30] border border-sky-500/20 rounded-2xl p-5 sm:p-6 shadow-2xl shadow-black/20">
             <div className="flex items-center gap-2 mb-5">
               <Plus className="w-4 h-4 text-sky-400" />
-              <h2 className="text-sm font-bold uppercase tracking-widest text-white/70">Schedule a callback</h2>
+              <h2 className="text-sm font-bold uppercase tracking-widest text-white/70">
+                {editingId ? "Edit callback" : "Schedule a callback"}
+              </h2>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <label className="flex flex-col gap-1.5">
@@ -419,6 +574,17 @@ export default function Callbacks() {
                 <span className="text-[11px] text-white/30">Enter the time in the client’s state.</span>
               </label>
             </div>
+            {egyptPreview && (
+              <div className="mt-4 bg-sky-500/8 border border-sky-500/20 rounded-xl px-4 py-3 flex items-center gap-3">
+                <div className="w-9 h-9 rounded-lg bg-sky-500/12 flex items-center justify-center shrink-0">
+                  <Globe2 className="w-4 h-4 text-sky-400" />
+                </div>
+                <div>
+                  <div className="text-[10px] uppercase tracking-widest font-bold text-sky-400/70">Your Egypt call time</div>
+                  <div className="text-sm font-bold text-white mt-0.5">{egyptPreview}</div>
+                </div>
+              </div>
+            )}
             <label className="flex flex-col gap-1.5 mt-4">
               <span className="text-xs text-white/45 font-semibold">Callback note <span className="font-normal text-white/25">(optional)</span></span>
               <textarea
@@ -430,7 +596,7 @@ export default function Callbacks() {
               />
             </label>
             <div className="flex justify-end gap-2 mt-5">
-              <button type="button" onClick={() => setShowForm(false)} className="px-4 py-2.5 text-sm text-white/40 hover:text-white/70 transition">
+              <button type="button" onClick={closeForm} className="px-4 py-2.5 text-sm text-white/40 hover:text-white/70 transition">
                 Cancel
               </button>
               <button
@@ -438,7 +604,7 @@ export default function Callbacks() {
                 disabled={saving || !clientName.trim() || !state || !scheduledAt}
                 className="bg-sky-600 hover:bg-sky-500 disabled:opacity-40 disabled:cursor-not-allowed px-5 py-2.5 rounded-xl text-sm font-bold transition"
               >
-                {saving ? "Scheduling…" : "Save Callback"}
+                {saving ? (editingId ? "Saving…" : "Scheduling…") : (editingId ? "Save Changes" : "Save Callback")}
               </button>
             </div>
           </form>
@@ -522,6 +688,10 @@ export default function Callbacks() {
                           <Clock3 className="w-3.5 h-3.5 text-sky-400/60" />
                           {formatScheduled(callback)}
                         </span>
+                        <span className="flex items-center gap-1.5 text-sky-300/70 font-semibold">
+                          <Globe2 className="w-3.5 h-3.5 text-sky-400/70" />
+                          Egypt: {formatEgyptTime(callback.scheduledAt)}
+                        </span>
                         {callback.status === "pending" && (
                           <span className={due ? "text-rose-400 font-semibold" : upcoming ? "text-amber-400 font-semibold" : "text-white/30"}>
                             {formatRelative(callback.scheduledAt, now)}
@@ -531,6 +701,14 @@ export default function Callbacks() {
                       {callback.note && <p className="text-white/35 text-xs leading-relaxed mt-2">{callback.note}</p>}
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => openEditForm(callback)}
+                        title="Edit callback"
+                        className="w-9 h-9 rounded-xl bg-white/5 hover:bg-sky-500/12 border border-white/8 hover:border-sky-500/20 text-white/30 hover:text-sky-400 flex items-center justify-center transition"
+                      >
+                        <Pencil className="w-4 h-4" />
+                      </button>
                       {callback.status === "pending" ? (
                         <>
                           <button

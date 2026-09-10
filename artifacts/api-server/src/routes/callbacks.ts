@@ -71,19 +71,58 @@ router.post("/counter/callbacks", requireAgentAuth, async (req, res) => {
   }
 });
 
-/* PATCH /counter/callbacks/:id — update status */
+/* PATCH /counter/callbacks/:id — update status or callback details */
 router.patch("/counter/callbacks/:id", requireAgentAuth, async (req, res) => {
   const agentId = (req as AuthenticatedRequest).agentId;
   const callbackId = req.params["id"] as string;
-  const { status } = req.body as { status?: string };
-  if (!status || !["pending", "done", "missed"].includes(status)) {
-    res.status(400).json({ error: "status must be pending | done | missed" }); return;
-  }
+  const { status, clientName, state, timezone, scheduledAt, note } = req.body as {
+    status?: string;
+    clientName?: string;
+    state?: string;
+    timezone?: string;
+    scheduledAt?: string;
+    note?: string;
+  };
   try {
-    const [updated] = await db.update(callbacksTable)
-      .set({ status })
-      .where(and(eq(callbacksTable.id, callbackId), eq(callbacksTable.agentId, agentId)))
-      .returning();
+    let updated;
+    if (clientName !== undefined || state !== undefined || scheduledAt !== undefined) {
+      if (!clientName?.trim() || !state?.trim() || !scheduledAt?.trim()) {
+        res.status(400).json({ error: "Client name, state, callback date, and callback time are required" });
+        return;
+      }
+      if (!US_STATES.has(state.trim())) {
+        res.status(400).json({ error: "Please select a valid U.S. state" });
+        return;
+      }
+      if (!timezone || !TIMEZONES.has(timezone)) {
+        res.status(400).json({ error: "Invalid callback timezone" });
+        return;
+      }
+      const scheduledDate = new Date(scheduledAt);
+      if (Number.isNaN(scheduledDate.getTime())) {
+        res.status(400).json({ error: "Invalid callback date and time" });
+        return;
+      }
+      [updated] = await db.update(callbacksTable)
+        .set({
+          clientName: clientName.trim(),
+          state: state.trim(),
+          timezone,
+          scheduledAt: scheduledDate.toISOString(),
+          note: note?.trim() ?? "",
+        })
+        .where(and(eq(callbacksTable.id, callbackId), eq(callbacksTable.agentId, agentId)))
+        .returning();
+    } else {
+      if (!status || !["pending", "done", "missed"].includes(status)) {
+        res.status(400).json({ error: "status must be pending | done | missed" });
+        return;
+      }
+      [updated] = await db.update(callbacksTable)
+        .set({ status })
+        .where(and(eq(callbacksTable.id, callbackId), eq(callbacksTable.agentId, agentId)))
+        .returning();
+    }
     if (!updated) { res.status(404).json({ error: "Callback not found" }); return; }
     res.json(updated);
   } catch (err) {
