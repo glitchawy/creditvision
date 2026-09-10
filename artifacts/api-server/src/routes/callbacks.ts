@@ -5,6 +5,17 @@ import { logger } from "../lib/logger.js";
 import { requireAgentAuth, type AuthenticatedRequest } from "../lib/require-agent-auth.js";
 
 const router = Router();
+const US_STATES = new Set([
+  "Alabama", "Alaska", "Arizona", "Arkansas", "California", "Colorado", "Connecticut",
+  "Delaware", "Florida", "Georgia", "Hawaii", "Idaho", "Illinois", "Indiana", "Iowa",
+  "Kansas", "Kentucky", "Louisiana", "Maine", "Maryland", "Massachusetts", "Michigan",
+  "Minnesota", "Mississippi", "Missouri", "Montana", "Nebraska", "Nevada", "New Hampshire",
+  "New Jersey", "New Mexico", "New York", "North Carolina", "North Dakota", "Ohio",
+  "Oklahoma", "Oregon", "Pennsylvania", "Rhode Island", "South Carolina", "South Dakota",
+  "Tennessee", "Texas", "Utah", "Vermont", "Virginia", "Washington", "Washington DC",
+  "West Virginia", "Wisconsin", "Wyoming",
+]);
+const TIMEZONES = new Set(["ET", "CT", "MT", "PT", "AKT", "HT", "AZT"]);
 
 /* GET /counter/callbacks — agent's own callbacks */
 router.get("/counter/callbacks", requireAgentAuth, async (req, res) => {
@@ -23,18 +34,37 @@ router.get("/counter/callbacks", requireAgentAuth, async (req, res) => {
 /* POST /counter/callbacks — create a callback */
 router.post("/counter/callbacks", requireAgentAuth, async (req, res) => {
   const agentId = (req as AuthenticatedRequest).agentId;
-  const { clientName, phone, timezone, scheduledAt, note } = req.body as {
-    clientName?: string; phone?: string; timezone?: string; scheduledAt?: string; note?: string;
+  const { clientName, state, timezone, scheduledAt, note } = req.body as {
+    clientName?: string; state?: string; timezone?: string; scheduledAt?: string; note?: string;
   };
-  if (!clientName?.trim() || !phone?.trim() || !scheduledAt?.trim()) {
-    res.status(400).json({ error: "clientName, phone, scheduledAt required" }); return;
+  if (!clientName?.trim() || !state?.trim() || !scheduledAt?.trim()) {
+    res.status(400).json({ error: "Client name, state, callback date, and callback time are required" });
+    return;
+  }
+  if (!US_STATES.has(state.trim())) {
+    res.status(400).json({ error: "Please select a valid U.S. state" });
+    return;
+  }
+  if (!timezone || !TIMEZONES.has(timezone)) {
+    res.status(400).json({ error: "Invalid callback timezone" });
+    return;
+  }
+  const scheduledDate = new Date(scheduledAt);
+  if (Number.isNaN(scheduledDate.getTime())) {
+    res.status(400).json({ error: "Invalid callback date and time" });
+    return;
   }
   try {
     const [row] = await db.insert(callbacksTable).values({
-      agentId, clientName: clientName.trim(), phone: phone.trim(),
-      timezone: timezone ?? "ET", scheduledAt: scheduledAt.trim(), note: note?.trim() ?? "",
+      agentId,
+      clientName: clientName.trim(),
+      state: state.trim(),
+      phone: "",
+      timezone,
+      scheduledAt: scheduledDate.toISOString(),
+      note: note?.trim() ?? "",
     }).returning();
-    res.json(row);
+    res.status(201).json(row);
   } catch (err) {
     logger.error({ err }, "callback create error");
     res.status(500).json({ error: "Failed to create callback" });
@@ -50,10 +80,12 @@ router.patch("/counter/callbacks/:id", requireAgentAuth, async (req, res) => {
     res.status(400).json({ error: "status must be pending | done | missed" }); return;
   }
   try {
-    await db.update(callbacksTable)
+    const [updated] = await db.update(callbacksTable)
       .set({ status })
-      .where(and(eq(callbacksTable.id, callbackId), eq(callbacksTable.agentId, agentId)));
-    res.json({ ok: true });
+      .where(and(eq(callbacksTable.id, callbackId), eq(callbacksTable.agentId, agentId)))
+      .returning();
+    if (!updated) { res.status(404).json({ error: "Callback not found" }); return; }
+    res.json(updated);
   } catch (err) {
     logger.error({ err }, "callback update error");
     res.status(500).json({ error: "Failed to update callback" });
@@ -65,8 +97,10 @@ router.delete("/counter/callbacks/:id", requireAgentAuth, async (req, res) => {
   const agentId = (req as AuthenticatedRequest).agentId;
   const callbackId = req.params["id"] as string;
   try {
-    await db.delete(callbacksTable)
-      .where(and(eq(callbacksTable.id, callbackId), eq(callbacksTable.agentId, agentId)));
+    const [deleted] = await db.delete(callbacksTable)
+      .where(and(eq(callbacksTable.id, callbackId), eq(callbacksTable.agentId, agentId)))
+      .returning();
+    if (!deleted) { res.status(404).json({ error: "Callback not found" }); return; }
     res.json({ ok: true });
   } catch (err) {
     logger.error({ err }, "callback delete error");

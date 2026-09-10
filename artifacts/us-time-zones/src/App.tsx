@@ -23,6 +23,7 @@ import {
   Bot, Send, Loader2, Clock, BarChart2, Trophy, BookOpen, Home, DollarSign,
   Search, ClipboardCheck, MessageCircle, Zap, History, Lock, Eye, EyeOff,
   ClipboardList, Monitor, FileText, Mail, LineChart,
+  CalendarClock,
 } from "lucide-react";
 
 const queryClient = new QueryClient();
@@ -527,6 +528,7 @@ const NAV_OVERFLOW = [
   { path: "/knowledge/history",   label: "History",     icon: History       },
   { path: "/trainer",             label: "Knowledge Check", icon: ClipboardCheck },
   { path: "/queue",               label: "Queue Stacks", icon: ClipboardList },
+  { path: "/callbacks",           label: "Callbacks",    icon: CalendarClock },
   { path: "/coaching",            label: "Coaching",    icon: ClipboardList },
   { path: "/briefing",            label: "Briefing",    icon: Monitor       },
   { path: "/time-zones",          label: "Time Zones",  icon: Clock         },
