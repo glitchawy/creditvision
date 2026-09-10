@@ -1,8 +1,15 @@
 import { Router } from "express";
-import { eq, and, desc } from "drizzle-orm";
-import { db, callbacksTable } from "@workspace/db";
+import rateLimit from "express-rate-limit";
+import { eq, and, count, desc, sql } from "drizzle-orm";
+import {
+  db,
+  callbacksTable,
+  callbackPushSubscriptionsTable,
+  callbackReminderDeliveriesTable,
+} from "@workspace/db";
 import { logger } from "../lib/logger.js";
 import { requireAgentAuth, type AuthenticatedRequest } from "../lib/require-agent-auth.js";
+import { configureCallbackPush } from "../lib/callback-push.js";
 
 const router = Router();
 const US_STATES = new Set([
@@ -16,6 +23,116 @@ const US_STATES = new Set([
   "West Virginia", "Wisconsin", "Wyoming",
 ]);
 const TIMEZONES = new Set(["ET", "CT", "MT", "PT", "AKT", "HT", "AZT"]);
+const MAX_PUSH_SUBSCRIPTIONS_PER_AGENT = 10;
+const pushSubscriptionLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Too many notification setup requests. Please try again later." },
+});
+
+function isTrustedPushEndpoint(value: string): boolean {
+  if (value.length > 4096) return false;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" || url.username || url.password || (url.port && url.port !== "443")) {
+      return false;
+    }
+    const hostname = url.hostname.toLowerCase();
+    return hostname === "fcm.googleapis.com"
+      || hostname === "updates.push.services.mozilla.com"
+      || hostname === "push.services.mozilla.com"
+      || hostname === "web.push.apple.com"
+      || hostname.endsWith(".notify.windows.com");
+  } catch {
+    return false;
+  }
+}
+
+router.get("/counter/callbacks/push/config", requireAgentAuth, async (req, res): Promise<void> => {
+  const agentId = (req as AuthenticatedRequest).agentId;
+  try {
+    const subscriptions = await db.select({ id: callbackPushSubscriptionsTable.id })
+      .from(callbackPushSubscriptionsTable)
+      .where(eq(callbackPushSubscriptionsTable.agentId, agentId));
+    res.json({ publicKey: configureCallbackPush(), subscribed: subscriptions.length > 0 });
+  } catch (err) {
+    req.log.error({ err }, "callback push config error");
+    res.status(500).json({ error: "Failed to load notification settings" });
+  }
+});
+
+router.post(
+  "/counter/callbacks/push/subscriptions",
+  requireAgentAuth,
+  pushSubscriptionLimiter,
+  async (req, res): Promise<void> => {
+  const agentId = (req as AuthenticatedRequest).agentId;
+  const { endpoint, keys } = req.body as { endpoint?: unknown; keys?: { p256dh?: unknown; auth?: unknown } };
+  if (typeof endpoint !== "string" || !isTrustedPushEndpoint(endpoint)
+    || typeof keys?.p256dh !== "string" || keys.p256dh.length > 512
+    || typeof keys.auth !== "string" || keys.auth.length > 512) {
+    res.status(400).json({ error: "Invalid push subscription" });
+    return;
+  }
+  const p256dh = keys.p256dh;
+  const auth = keys.auth;
+  try {
+    const result = await db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${agentId}))`);
+      const [existing] = await tx.select({
+        id: callbackPushSubscriptionsTable.id,
+        agentId: callbackPushSubscriptionsTable.agentId,
+      }).from(callbackPushSubscriptionsTable)
+        .where(eq(callbackPushSubscriptionsTable.endpoint, endpoint));
+      const [total] = await tx.select({ value: count() })
+        .from(callbackPushSubscriptionsTable)
+        .where(eq(callbackPushSubscriptionsTable.agentId, agentId));
+      if (existing?.agentId !== agentId && Number(total?.value ?? 0) >= MAX_PUSH_SUBSCRIPTIONS_PER_AGENT) {
+        return { limitReached: true, id: undefined };
+      }
+      const [subscription] = await tx.insert(callbackPushSubscriptionsTable).values({
+        agentId,
+        endpoint,
+        p256dh,
+        auth,
+        userAgent: req.get("user-agent") ?? "",
+      }).onConflictDoUpdate({
+        target: callbackPushSubscriptionsTable.endpoint,
+        set: { agentId, p256dh, auth, userAgent: req.get("user-agent") ?? "", updatedAt: new Date() },
+      }).returning({ id: callbackPushSubscriptionsTable.id });
+      return { limitReached: false, id: subscription?.id };
+    });
+    if (result.limitReached) {
+      res.status(409).json({ error: "Notification limit reached. Remove an old browser before adding another." });
+      return;
+    }
+    res.status(201).json({ id: result.id, subscribed: true });
+  } catch (err) {
+    req.log.error({ err }, "callback push subscription save error");
+    res.status(500).json({ error: "Failed to enable notifications" });
+  }
+});
+
+router.delete("/counter/callbacks/push/subscriptions", requireAgentAuth, async (req, res): Promise<void> => {
+  const agentId = (req as AuthenticatedRequest).agentId;
+  const { endpoint } = req.body as { endpoint?: unknown };
+  if (typeof endpoint !== "string") {
+    res.status(400).json({ error: "Push endpoint is required" });
+    return;
+  }
+  try {
+    await db.delete(callbackPushSubscriptionsTable).where(and(
+      eq(callbackPushSubscriptionsTable.agentId, agentId),
+      eq(callbackPushSubscriptionsTable.endpoint, endpoint),
+    ));
+    res.json({ subscribed: false });
+  } catch (err) {
+    req.log.error({ err }, "callback push subscription delete error");
+    res.status(500).json({ error: "Failed to disable notifications" });
+  }
+});
 
 /* GET /counter/callbacks — agent's own callbacks */
 router.get("/counter/callbacks", requireAgentAuth, async (req, res) => {
@@ -124,6 +241,10 @@ router.patch("/counter/callbacks/:id", requireAgentAuth, async (req, res) => {
         .returning();
     }
     if (!updated) { res.status(404).json({ error: "Callback not found" }); return; }
+    if (scheduledAt !== undefined || status === "pending") {
+      await db.delete(callbackReminderDeliveriesTable)
+        .where(eq(callbackReminderDeliveriesTable.callbackId, updated.id));
+    }
     res.json(updated);
   } catch (err) {
     logger.error({ err }, "callback update error");

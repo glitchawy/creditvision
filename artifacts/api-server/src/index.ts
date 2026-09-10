@@ -2,8 +2,9 @@ import app from "./app";
 import { logger } from "./lib/logger";
 import { db } from "@workspace/db";
 import { sql } from "drizzle-orm";
+import { startCallbackReminderScheduler } from "./lib/callback-push";
 
-async function runStartupMigrations() {
+async function runStartupMigrations(): Promise<boolean> {
   try {
     await db.execute(sql`CREATE EXTENSION IF NOT EXISTS pgcrypto`);
     await db.execute(sql`
@@ -56,8 +57,39 @@ async function runStartupMigrations() {
       )
     `);
     logger.info("Competition tables ready");
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS callback_push_subscriptions (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        agent_id UUID NOT NULL REFERENCES counter_users(id) ON DELETE CASCADE,
+        endpoint TEXT NOT NULL UNIQUE,
+        p256dh TEXT NOT NULL,
+        auth TEXT NOT NULL,
+        user_agent TEXT NOT NULL DEFAULT '',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+    await db.execute(sql`
+      CREATE TABLE IF NOT EXISTS callback_reminder_deliveries (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        callback_id UUID NOT NULL REFERENCES callbacks(id) ON DELETE CASCADE,
+        subscription_id UUID NOT NULL REFERENCES callback_push_subscriptions(id) ON DELETE CASCADE,
+        milestone TEXT NOT NULL,
+        payload TEXT NOT NULL DEFAULT '{}',
+        status TEXT NOT NULL DEFAULT 'pending',
+        delivered_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        CONSTRAINT callback_reminder_delivery_unique UNIQUE (callback_id, subscription_id, milestone)
+      )
+    `);
+    await db.execute(sql`ALTER TABLE callback_reminder_deliveries ADD COLUMN IF NOT EXISTS payload TEXT NOT NULL DEFAULT '{}'`);
+    await db.execute(sql`ALTER TABLE callback_reminder_deliveries ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'pending'`);
+    await db.execute(sql`ALTER TABLE callback_reminder_deliveries ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`);
+    logger.info("Callback push tables ready");
+    return true;
   } catch (err) {
     logger.warn({ err }, "Startup migration warning (non-fatal)");
+    return false;
   }
 }
 
@@ -75,12 +107,17 @@ if (Number.isNaN(port) || port <= 0) {
   throw new Error(`Invalid PORT value: "${rawPort}"`);
 }
 
-runStartupMigrations().then(() => {
-  app.listen(port, (err) => {
-    if (err) {
-      logger.error({ err }, "Error listening on port");
-      process.exit(1);
+app.listen(port, (err) => {
+  if (err) {
+    logger.error({ err }, "Error listening on port");
+    process.exit(1);
+  }
+  logger.info({ port }, "Server listening");
+  void runStartupMigrations().then((ready) => {
+    if (ready) {
+      startCallbackReminderScheduler();
+    } else {
+      logger.error("Callback push scheduler not started because database setup failed");
     }
-    logger.info({ port }, "Server listening");
   });
 });

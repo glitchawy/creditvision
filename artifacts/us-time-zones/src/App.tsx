@@ -548,10 +548,31 @@ function TopBar() {
   const isHome = location === "/";
   const overflowActive = NAV_OVERFLOW.some(l => location.startsWith(l.path));
 
-  function signOut() {
-    localStorage.removeItem("counter-session-v1");
-    window.dispatchEvent(new Event("storage"));
-    navigate("/");
+  async function signOut() {
+    try {
+      if (session?.token && "serviceWorker" in navigator) {
+        const registration = await navigator.serviceWorker.getRegistration();
+        const subscription = await registration?.pushManager.getSubscription();
+        if (subscription) {
+          try {
+            await fetch("/api/counter/callbacks/push/subscriptions", {
+              method: "DELETE",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${session.token}`,
+              },
+              body: JSON.stringify({ endpoint: subscription.endpoint }),
+            });
+          } finally {
+            await subscription.unsubscribe();
+          }
+        }
+      }
+    } finally {
+      localStorage.removeItem("counter-session-v1");
+      window.dispatchEvent(new Event("storage"));
+      navigate("/");
+    }
   }
 
   const initials = session?.username ? session.username.slice(0, 2).toUpperCase() : "";

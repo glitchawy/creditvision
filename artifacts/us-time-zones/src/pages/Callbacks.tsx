@@ -50,7 +50,6 @@ const TZ_IANA: Record<TzKey, string> = {
   AZT: "America/Phoenix",
 };
 const EGYPT_TIMEZONE = "Africa/Cairo";
-const NOTIFICATION_STORAGE_PREFIX = "callback-notification:";
 
 const US_STATES: { name: string; timezone: TzKey }[] = [
   { name: "Alabama", timezone: "CT" },
@@ -214,22 +213,6 @@ function formatEgyptTime(value: string): string {
   }).format(new Date(value));
 }
 
-function reminderFor(callback: Callback, now: Date): { key: string; message: string } | null {
-  const diffMinutes = Math.ceil((new Date(callback.scheduledAt).getTime() - now.getTime()) / 60000);
-  if (diffMinutes > 60) return null;
-  if (diffMinutes > 30) return { key: "60", message: `Call ${callback.clientName} in about ${diffMinutes} minutes.` };
-  if (diffMinutes > 15) return { key: "30", message: `Call ${callback.clientName} in ${diffMinutes} minutes.` };
-  if (diffMinutes > 5) return { key: "15", message: `Call ${callback.clientName} in ${diffMinutes} minutes.` };
-  if (diffMinutes > 0) return { key: "5", message: `Call ${callback.clientName} in ${diffMinutes} minute${diffMinutes === 1 ? "" : "s"}.` };
-  if (diffMinutes === 0) return { key: "due", message: `It is time to call ${callback.clientName}.` };
-  const overdueMinutes = Math.abs(diffMinutes);
-  const overdueInterval = Math.floor(overdueMinutes / 10);
-  return {
-    key: `overdue-${overdueInterval}`,
-    message: `${callback.clientName}'s callback is ${overdueMinutes} minute${overdueMinutes === 1 ? "" : "s"} overdue.`,
-  };
-}
-
 function formatRelative(value: string, now: Date): string {
   const diffMinutes = Math.round((new Date(value).getTime() - now.getTime()) / 60000);
   const absolute = Math.abs(diffMinutes);
@@ -257,9 +240,12 @@ export default function Callbacks() {
   const [state, setState] = useState("");
   const [scheduledAt, setScheduledAt] = useState("");
   const [note, setNote] = useState("");
+  const pushSupported = typeof Notification !== "undefined" && "serviceWorker" in navigator && "PushManager" in window;
   const [notificationPermission, setNotificationPermission] = useState<NotificationPermission | "unsupported">(
-    typeof Notification === "undefined" ? "unsupported" : Notification.permission,
+    pushSupported ? Notification.permission : "unsupported",
   );
+  const [pushSubscribed, setPushSubscribed] = useState(false);
+  const [pushSaving, setPushSaving] = useState(false);
 
   const selectedTimezone = timezoneForState(state);
   const egyptPreview = useMemo(() => {
@@ -331,38 +317,85 @@ export default function Callbacks() {
   }, [session?.token]);
 
   useEffect(() => {
-    if (notificationPermission !== "granted") return;
-    callbacks
-      .filter((callback) => callback.status === "pending")
-      .forEach((callback) => {
-        const reminder = reminderFor(callback, now);
-        if (!reminder) return;
-        const storageKey = `${NOTIFICATION_STORAGE_PREFIX}${callback.id}:${reminder.key}`;
-        if (localStorage.getItem(storageKey)) return;
-
-        const notification = new Notification("Callback reminder", {
-          body: `${reminder.message}\nEgypt time: ${formatEgyptTime(callback.scheduledAt)}`,
-          tag: `callback-${callback.id}-${reminder.key}`,
+    if (!pushSupported || !session?.token) return;
+    void navigator.serviceWorker.register("./callback-service-worker.js")
+      .then((registration) => registration.pushManager.getSubscription())
+      .then(async (subscription) => {
+        if (!subscription) {
+          setPushSubscribed(false);
+          return;
+        }
+        const response = await fetch("/api/counter/callbacks/push/subscriptions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...bearerHeader() },
+          body: JSON.stringify(subscription.toJSON()),
         });
-        notification.onclick = () => {
-          window.focus();
-          notification.close();
-        };
-        localStorage.setItem(storageKey, new Date().toISOString());
-      });
-  }, [callbacks, notificationPermission, now]);
+        if (!response.ok) throw new Error("Failed to verify this browser's notification subscription");
+        setPushSubscribed(true);
+      })
+      .catch(() => setPushSubscribed(false));
+  }, [pushSupported, session?.token]);
 
   async function enableNotifications() {
-    if (typeof Notification === "undefined") {
+    if (!pushSupported || !session?.token) {
       setNotificationPermission("unsupported");
       return;
     }
-    const permission = await Notification.requestPermission();
-    setNotificationPermission(permission);
-    if (permission === "denied") {
-      setError("Browser notifications are blocked. Allow notifications for this site in your browser settings.");
-    } else if (permission === "granted") {
+    setPushSaving(true);
+    try {
+      const permission = await Notification.requestPermission();
+      setNotificationPermission(permission);
+      if (permission !== "granted") {
+        throw new Error("Browser notifications are blocked. Allow notifications for this site in your browser settings.");
+      }
+      const configResponse = await fetch("/api/counter/callbacks/push/config", { headers: bearerHeader() });
+      const config = await configResponse.json() as { publicKey?: string; error?: string };
+      if (!configResponse.ok || !config.publicKey) throw new Error(config.error ?? "Failed to load notification settings");
+      const registration = await navigator.serviceWorker.register("./callback-service-worker.js");
+      const subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: config.publicKey,
+      });
+      const response = await fetch("/api/counter/callbacks/push/subscriptions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...bearerHeader() },
+        body: JSON.stringify(subscription.toJSON()),
+      });
+      const data = await response.json().catch(() => ({})) as { error?: string };
+      if (!response.ok) throw new Error(data.error ?? "Failed to enable notifications");
+      setPushSubscribed(true);
       setError("");
+    } catch (enableError) {
+      setError(enableError instanceof Error ? enableError.message : "Failed to enable notifications");
+    } finally {
+      setPushSaving(false);
+    }
+  }
+
+  async function disableNotifications() {
+    if (!session?.token || !pushSupported) return;
+    setPushSaving(true);
+    setError("");
+    try {
+      const registration = await navigator.serviceWorker.getRegistration("./callback-service-worker.js");
+      const subscription = await registration?.pushManager.getSubscription();
+      if (subscription) {
+        const response = await fetch("/api/counter/callbacks/push/subscriptions", {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json", ...bearerHeader() },
+          body: JSON.stringify({ endpoint: subscription.endpoint }),
+        });
+        if (!response.ok) {
+          const data = await response.json().catch(() => ({})) as { error?: string };
+          throw new Error(data.error ?? "Failed to disable notifications");
+        }
+        await subscription.unsubscribe();
+      }
+      setPushSubscribed(false);
+    } catch (disableError) {
+      setError(disableError instanceof Error ? disableError.message : "Failed to disable notifications");
+    } finally {
+      setPushSaving(false);
     }
   }
 
@@ -387,9 +420,6 @@ export default function Callbacks() {
       if (!response.ok) throw new Error(data.error ?? `Failed to ${editingId ? "update" : "schedule"} callback`);
       if (editingId) {
         setCallbacks((current) => current.map((callback) => callback.id === editingId ? data : callback));
-        Object.keys(localStorage)
-          .filter((key) => key.startsWith(`${NOTIFICATION_STORAGE_PREFIX}${editingId}:`))
-          .forEach((key) => localStorage.removeItem(key));
       } else {
         setCallbacks((current) => [...current, data]);
       }
@@ -468,21 +498,27 @@ export default function Callbacks() {
               </div>
             </div>
             <div className="flex flex-col sm:flex-row gap-2">
-              {notificationPermission !== "granted" ? (
+              {!pushSubscribed ? (
                 <button
                   type="button"
                   onClick={() => void enableNotifications()}
-                  disabled={notificationPermission === "unsupported"}
+                  disabled={notificationPermission === "unsupported" || pushSaving}
                   className="flex items-center justify-center gap-2 bg-white/5 hover:bg-white/10 border border-white/10 disabled:opacity-40 text-white/70 px-4 py-2.5 rounded-xl text-sm font-bold transition"
                 >
                   <Bell className="w-4 h-4" />
-                  {notificationPermission === "unsupported" ? "Notifications unavailable" : "Enable Notifications"}
+                  {notificationPermission === "unsupported" ? "Notifications unavailable" : pushSaving ? "Enabling…" : "Enable Notifications"}
                 </button>
               ) : (
-                <div className="flex items-center justify-center gap-2 border border-emerald-500/20 bg-emerald-500/8 text-emerald-400 px-4 py-2.5 rounded-xl text-sm font-bold">
+                <button
+                  type="button"
+                  onClick={() => void disableNotifications()}
+                  disabled={pushSaving}
+                  className="flex items-center justify-center gap-2 border border-emerald-500/20 bg-emerald-500/8 hover:bg-emerald-500/15 text-emerald-400 px-4 py-2.5 rounded-xl text-sm font-bold transition disabled:opacity-50"
+                  title="Disable notifications on this browser"
+                >
                   <BellRing className="w-4 h-4" />
-                  Notifications On
-                </div>
+                  {pushSaving ? "Disabling…" : "Notifications On"}
+                </button>
               )}
               <button
                 type="button"
@@ -522,10 +558,10 @@ export default function Callbacks() {
           </div>
         )}
 
-        {notificationPermission === "granted" && (
+        {pushSubscribed && (
           <div className="bg-sky-500/8 border border-sky-500/20 rounded-xl px-4 py-3 text-xs text-sky-200/70 flex items-start gap-2">
             <BellRing className="w-4 h-4 shrink-0 text-sky-400 mt-0.5" />
-            <span>Reminders are active at 60, 30, 15, and 5 minutes, at call time, and every 10 minutes while overdue. Keep the portal open in a browser tab.</span>
+            <span>Reminders are active at 60, 30, 15, and 5 minutes, at call time, and every 10 minutes while overdue—even when the portal is closed.</span>
           </div>
         )}
 
